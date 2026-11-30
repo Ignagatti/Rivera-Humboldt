@@ -3571,7 +3571,8 @@ async function sendOrderToKitchen() {
     const isAddon = Boolean(existingCmd);
 
     const waiter = currentUser ? currentUser.name : "Mozo";
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const nowTs = Date.now();
+    const timeStr = formatLocalTime24(new Date(nowTs));
     const roundTotal = newItemsToSend.reduce((acc, i) => acc + (i.price * i.qty), 0);
     const cmdId = existingCmd ? existingCmd.id : `CMD-${Math.floor(100 + Math.random() * 900)}`;
 
@@ -3593,16 +3594,18 @@ async function sendOrderToKitchen() {
     });
 
     if (existingCmd) {
-        // Unificar en la comanda activa existente preservando la bandera printed de los ítems previos
+        // Unificar en la comanda activa existente preservando la bandera printed y la hora de los ítems previos
         const prevItems = (existingCmd.items || []).map(it => ({
             ...it,
-            printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existingCmd.printed)
+            printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existingCmd.printed),
+            sentAt: it.sentAt || existingCmd.time || timeStr
         }));
-        const formattedNew = newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr, isAddon: true }));
+        const formattedNew = newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr, sentAtTs: nowTs, isAddon: true }));
         existingCmd.items = [...prevItems, ...formattedNew];
         existingCmd.total = existingCmd.items.reduce((acc, i) => acc + (i.price * i.qty), 0);
         existingCmd.status = 'pending';
-        existingCmd.time = timeStr;
+        const oldestPending = getOldestPendingItem(existingCmd.items);
+        existingCmd.time = (oldestPending && oldestPending.sentAt) ? oldestPending.sentAt : (existingCmd.time || timeStr);
         if (!existingCmd.waiterName || !waiter.toLowerCase().includes('encargado')) {
             existingCmd.waiterName = waiter;
         }
@@ -3616,7 +3619,7 @@ async function sendOrderToKitchen() {
             time: timeStr,
             status: "pending",
             printed: false,
-            items: newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr })),
+            items: newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr, sentAtTs: nowTs })),
             total: roundTotal,
             note: tableOrder.note || ""
         };
@@ -4505,6 +4508,72 @@ function setKitchenFilter(filter) {
     renderKitchenOrders();
 }
 
+function formatLocalTime24(dateInput = new Date()) {
+    try {
+        return new Intl.DateTimeFormat('es-AR', {
+            timeZone: 'America/Argentina/Buenos_Aires',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        }).format(dateInput);
+    } catch (e) {
+        const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+}
+
+function getOldestPendingItem(items) {
+    const pending = (items || []).filter(i => (i.status || 'pending') !== 'delivered');
+    let oldest = null;
+    for (const it of pending) {
+        if (!oldest) {
+            oldest = it;
+        } else {
+            const itTs = Number(it.sentAtTs) || 0;
+            const oldTs = Number(oldest.sentAtTs) || 0;
+            if (itTs > 0 && (oldTs === 0 || itTs < oldTs)) {
+                oldest = it;
+            }
+        }
+    }
+    return oldest;
+}
+
+function getElapsedMinutesFromOrder(sentAtTs, timeStr) {
+    const now = Date.now();
+    const ts = Number(sentAtTs);
+    if (ts && ts > 0 && ts <= now + 60000) {
+        return Math.max(0, Math.floor((now - ts) / 60000));
+    }
+    if (!timeStr || typeof timeStr !== 'string') return null;
+    const match = timeStr.match(/(\d{1,2}):(\d{2})\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i);
+    if (!match) return null;
+    let hours = parseInt(match[1], 10);
+    const minutes = parseInt(match[2], 10);
+    const meridiem = (match[3] || '').toLowerCase();
+    if (meridiem.includes('p') && hours < 12) hours += 12;
+    if (meridiem.includes('a') && hours === 12) hours = 0;
+
+    const nowDate = new Date(now);
+    const candidate = new Date(nowDate);
+    candidate.setHours(hours, minutes, 0, 0);
+    if (candidate.getTime() - now > 15 * 60000) {
+        candidate.setDate(candidate.getDate() - 1);
+    }
+    const diffMin = Math.floor((now - candidate.getTime()) / 60000);
+    if (diffMin < 0 || diffMin > 720) return null;
+    return diffMin;
+}
+
+function formatElapsedBadge(minutes) {
+    if (minutes === null || minutes === undefined || Number.isNaN(minutes)) return '';
+    if (minutes < 1) return 'recién';
+    if (minutes < 60) return `hace ${minutes} min`;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m > 0 ? `hace ${h}h ${m}m` : `hace ${h}h`;
+}
+
 function renderKitchenOrders() {
     const container = document.getElementById('kitchen-orders-grid');
     if (!container) return;
@@ -4595,8 +4664,17 @@ function renderKitchenOrders() {
             const cleanName = stripBracketNotes(it.name || '').trim();
             const key = `${cleanName.toLowerCase()}___${(it.note || '').trim().toLowerCase()}`;
             if (groupedPendingMap.has(key)) {
-                groupedPendingMap.get(key).qty += Number(it.qty) || 1;
-                if (it.isAddon) groupedPendingMap.get(key).isAddon = true;
+                const existingGroup = groupedPendingMap.get(key);
+                existingGroup.qty += Number(it.qty) || 1;
+                if (it.isAddon) existingGroup.isAddon = true;
+                const exTs = Number(existingGroup.sentAtTs) || 0;
+                const itTs = Number(it.sentAtTs) || 0;
+                if (itTs > 0 && (exTs === 0 || itTs < exTs)) {
+                    existingGroup.sentAtTs = itTs;
+                    if (it.sentAt) existingGroup.sentAt = it.sentAt;
+                } else if (!existingGroup.sentAt && it.sentAt) {
+                    existingGroup.sentAt = it.sentAt;
+                }
             } else {
                 groupedPendingMap.set(key, {
                     ...it,
@@ -4606,6 +4684,18 @@ function renderKitchenOrders() {
             }
         });
         const displayPending = Array.from(groupedPendingMap.values());
+
+        const oldestPendingItem = getOldestPendingItem(pendingItems);
+        const headerDisplayTime = (oldestPendingItem && oldestPendingItem.sentAt) ? oldestPendingItem.sentAt : cmd.time;
+        const oldestElapsedMin = pendingItems.length > 0
+            ? getElapsedMinutesFromOrder(oldestPendingItem ? oldestPendingItem.sentAtTs : null, headerDisplayTime)
+            : null;
+        const oldestElapsedLabel = formatElapsedBadge(oldestElapsedMin);
+        const elapsedBadgeClass = (oldestElapsedMin !== null && oldestElapsedMin >= 25)
+            ? 'bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded font-extrabold'
+            : (oldestElapsedMin !== null && oldestElapsedMin >= 15)
+                ? 'bg-amber-200/80 text-amber-950 border border-amber-300 px-1.5 py-0.5 rounded font-bold'
+                : 'text-amber-700 font-semibold';
 
         const groupedDeliveredMap = new Map();
         deliveredItems.forEach(it => {
@@ -4670,22 +4760,26 @@ function renderKitchenOrders() {
                         </div>
                         <div class="flex flex-col items-end gap-1 shrink-0">
                             ${statusBadge}
-                            <span class="text-[10px] text-slate-400 font-semibold">${cmd.time} hs</span>
+                            <span class="text-[10px] text-slate-400 font-semibold">${headerDisplayTime} hs${oldestElapsedLabel ? ` · ${oldestElapsedLabel}` : ''}</span>
                         </div>
                     </div>
 
                     <!-- SECTOR 1: PLATOS POR PREPARAR AHORA (PENDIENTES) -->
                     ${pendingItems.length > 0 ? `
                         <div class="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-3 space-y-2">
-                            <div class="flex items-center justify-between text-xs font-bold text-amber-950 border-b border-amber-200/70 pb-1.5">
+                            <div class="flex items-center justify-between text-xs font-bold text-amber-950 border-b border-amber-200/70 pb-1.5 gap-2">
                                 <span class="flex items-center gap-1.5">
                                     <i class="fa-solid fa-fire text-amber-600"></i>
                                     <span>POR PREPARAR AHORA (${pendingQty})</span>
                                 </span>
-                                <span class="text-[10px] text-amber-700 font-semibold">${cmd.time} hs</span>
+                                <span class="text-[10px] ${elapsedBadgeClass} shrink-0">${headerDisplayTime} hs${oldestElapsedLabel ? ` · ${oldestElapsedLabel}` : ''}</span>
                             </div>
                             <div class="space-y-1.5">
-                                ${displayPending.map((item, idx) => `
+                                ${displayPending.map((item, idx) => {
+                                    const itemTime = item.sentAt || headerDisplayTime;
+                                    const itemElapsedMin = getElapsedMinutesFromOrder(item.sentAtTs, itemTime);
+                                    const itemElapsedLabel = formatElapsedBadge(itemElapsedMin);
+                                    return `
                                     <div class="flex items-center justify-between gap-1.5 text-xs py-1.5 px-2 rounded-lg bg-white/80 border border-amber-100">
                                         <div class="flex items-center space-x-1.5 min-w-0 flex-1">
                                             <span class="inline-block bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-md font-black text-xs shrink-0">${item.qty}x</span>
@@ -4693,6 +4787,7 @@ function renderKitchenOrders() {
                                                 <div class="flex items-center gap-1 flex-wrap">
                                                     <span class="font-bold text-slate-900 break-words leading-tight">${stripBracketNotes(item.name)}</span>
                                                     ${item.isAddon ? '<span class="bg-indigo-100 text-indigo-700 text-[9px] px-1 py-0.2 rounded font-bold shrink-0">Agregado</span>' : ''}
+                                                    <span class="text-[10px] text-slate-500 font-semibold bg-slate-100 px-1.5 py-0.2 rounded shrink-0" title="Hora en que se envió este plato">${itemTime} hs${itemElapsedLabel ? ` · ${itemElapsedLabel}` : ''}</span>
                                                 </div>
                                                 ${item.note ? `<span class="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded font-semibold inline-block mt-0.5 break-words">${item.note}</span>` : ''}
                                             </div>
@@ -4708,7 +4803,8 @@ function renderKitchenOrders() {
                                             </button>
                                         </div>
                                     </div>
-                                `).join('')}
+                                    `;
+                                }).join('')}
                             </div>
                         </div>
                     ` : ''}

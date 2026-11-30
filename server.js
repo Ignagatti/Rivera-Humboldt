@@ -327,9 +327,45 @@ app.delete('/api/tables/:tableName', async (req, res) => {
   }
 });
 
+function formatArgentinaTime24(dateInput = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('es-AR', {
+      timeZone: 'America/Argentina/Buenos_Aires',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(dateInput);
+  } catch (e) {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+}
+
+function getOldestPendingSentAt(items, fallbackTime) {
+  const pending = (items || []).filter(i => (i.status || 'pending') !== 'delivered');
+  if (pending.length === 0) return fallbackTime;
+  let oldest = null;
+  for (const it of pending) {
+    if (!oldest) {
+      oldest = it;
+    } else {
+      const ts = Number(it.sentAtTs) || 0;
+      const oldestTs = Number(oldest.sentAtTs) || 0;
+      if (ts > 0 && (oldestTs === 0 || ts < oldestTs)) {
+        oldest = it;
+      }
+    }
+  }
+  return (oldest && oldest.sentAt) ? oldest.sentAt : fallbackTime;
+}
+
 // 3. Enviar comanda a cocina
 app.post('/api/orders/send-kitchen', async (req, res) => {
   const { id, table, waiterName, time, status, printed, items, total, note } = req.body;
+  const nowTs = Date.now();
+  const serverTimeStr = formatArgentinaTime24(new Date(nowTs));
 
   try {
     // Buscar si ya existe una comanda activa para esta mesa
@@ -344,7 +380,8 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
       const existing = activeRes.rows[0];
       const existingItems = (Array.isArray(existing.items) ? existing.items : []).map(it => ({
         ...it,
-        printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existing.printed)
+        printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existing.printed),
+        sentAt: it.sentAt || existing.time || serverTimeStr
       }));
 
       const newItemsFormatted = (items || []).map(it => ({
@@ -356,7 +393,8 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         qty: Number(it.qty),
         status: 'pending',
         printed: false,
-        sentAt: time,
+        sentAt: serverTimeStr,
+        sentAtTs: nowTs,
         isAddon: true,
         isPizzaLibre: it.isPizzaLibre || false,
         libreRound: it.libreRound || null
@@ -392,6 +430,9 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         ? existing.waiter_name
         : (waiterName || existing.waiter_name);
 
+      // Conservar la hora del plato pendiente más antiguo para que un agregado no reinicie el reloj
+      const resolvedOrderTime = getOldestPendingSentAt(mergedItems, existing.time || serverTimeStr);
+
       await pool.query(`
         UPDATE pos_kitchen_orders
         SET waiter_name = $1,
@@ -402,13 +443,13 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
             total = $4,
             note = $5
         WHERE id = $6
-      `, [resolvedWaiterName, time, JSON.stringify(mergedItems), mergedTotal, mergedNote, existing.id]);
+      `, [resolvedWaiterName, resolvedOrderTime, JSON.stringify(mergedItems), mergedTotal, mergedNote, existing.id]);
 
       finalOrder = {
         id: existing.id,
         table,
         waiterName: resolvedWaiterName,
-        time,
+        time: resolvedOrderTime,
         status: 'pending',
         printed: false,
         items: mergedItems,
@@ -426,7 +467,8 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         qty: Number(it.qty),
         status: 'pending',
         printed: false,
-        sentAt: time,
+        sentAt: serverTimeStr,
+        sentAtTs: nowTs,
         isPizzaLibre: it.isPizzaLibre || false,
         libreRound: it.libreRound || null
       }));
@@ -435,13 +477,13 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
       await pool.query(`
         INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at)
         VALUES ($1, $2, $3, $4, 'pending', FALSE, $5::jsonb, $6, $7, CURRENT_TIMESTAMP)
-      `, [cmdId, table, waiterName, time, JSON.stringify(formattedItems), calcTotal, note || '']);
+      `, [cmdId, table, waiterName, serverTimeStr, JSON.stringify(formattedItems), calcTotal, note || '']);
 
       finalOrder = {
         id: cmdId,
         table,
         waiterName,
-        time,
+        time: serverTimeStr,
         status: 'pending',
         printed: false,
         items: formattedItems,
