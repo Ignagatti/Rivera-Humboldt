@@ -9169,7 +9169,7 @@ function downloadNightReportPDF() {
         const bottomLimit = pageH - 18; // 279mm
 
         const shiftInfo = getShiftDateInfo();
-        const cfg = getTicketConfigSafe();
+        const cfg = (typeof ticketConfig !== 'undefined' && ticketConfig) ? ticketConfig : { businessName: 'SARMIENTO' };
         const bizName = String(cfg.businessName || 'SARMIENTO').toUpperCase();
         const emittedAt = `${new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${formatLocalTime24()} hs`;
 
@@ -9527,9 +9527,10 @@ function downloadNightReportPDF() {
 
         // ================= SECCIÓN 4: VENTAS POR CATEGORÍA =================
         const scopeLabel = activeReportScope === 'paid' ? 'Solo Cobrado' : (activeReportScope === 'active' ? 'Solo Salón Activo' : 'Todo el Turno (Cobrado + Salón)');
+        const catList = Array.isArray(catReport.list) ? catReport.list : [];
         drawSectionTitle('4. Ventas por Categoría (Toda la Carta)', `${scopeLabel} · ${fmtMoney(catReport.grandRevenue)}`);
 
-        if (catReport.categories.length === 0) {
+        if (catList.length === 0) {
             ensureSpace(9);
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(8.5);
@@ -9537,8 +9538,10 @@ function downloadNightReportPDF() {
             doc.text('Sin consumos registrados en este alcance.', marginL + 2, y + 4);
             y += 10;
         } else {
-            catReport.categories.forEach(cat => {
-                const prods = Object.values(cat.products || {}).sort((a, b) => (b.revenue - a.revenue) || ((b.units + b.persons) - (a.units + a.persons)));
+            catList.forEach(cat => {
+                const prods = Array.isArray(cat.productList)
+                    ? cat.productList
+                    : Object.values(cat.products || {}).sort((a, b) => (b.revenue - a.revenue) || ((b.units + b.persons) - (a.units + a.persons)));
                 ensureSpace(16);
 
                 // Banda de categoría
@@ -9657,7 +9660,7 @@ function downloadNightReportPDF() {
                 doc.text(String(idx + 1), marginL + 2.5, y + 4.4);
                 doc.setTextColor(15, 23, 42);
                 doc.text(safePdfText(fl.name), marginL + 12, y + 4.4);
-                doc.text(`${fl.total} u.`, pageW - marginR - 2.5, y + 4.4, { align: 'right' });
+                doc.text(`${fl.pizzaEquiv} pz (${fl.orders} ped.)`, pageW - marginR - 2.5, y + 4.4, { align: 'right' });
                 y += rowH;
             });
             y += 6;
