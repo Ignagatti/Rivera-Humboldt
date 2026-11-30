@@ -8661,13 +8661,93 @@ function renderNightReportView() {
     const waiterCount = Math.max(1, activeWaiters.length);
     const tipPerWaiter = Math.round(generalTipsPool / waiterCount);
 
-    document.getElementById('rep-kpi-total').innerText = `$${totalSales.toLocaleString()}`;
-    document.getElementById('rep-kpi-orders').innerText = `${ordersCount} cobradas • ${activeTables.length} mesas en salón ($${activeTablesTotal.toLocaleString()})`;
-    document.getElementById('rep-kpi-cash').innerText = `$${totalCash.toLocaleString()}`;
-    document.getElementById('rep-kpi-transfer').innerText = `$${totalTransfer.toLocaleString()}`;
-    document.getElementById('rep-kpi-tips').innerText = `$${generalTipsPool.toLocaleString()}`;
-    document.getElementById('rep-kpi-tip-split').innerText = `$${tipPerWaiter.toLocaleString()} promedio (${waiterCount} mozos)`;
-    document.getElementById('rep-kpi-avg').innerText = `$${avgTicket.toLocaleString()}`;
+    const cashPctHeader = totalSales > 0 ? Math.round((totalCash / totalSales) * 100) : 0;
+    const transferPctHeader = totalSales > 0 ? Math.round((totalTransfer / totalSales) * 100) : 0;
+
+    document.getElementById('rep-kpi-total').innerText = `$${totalSales.toLocaleString('es-AR')}`;
+    document.getElementById('rep-kpi-orders').innerText = `${ordersCount} mesa${ordersCount === 1 ? '' : 's'} cobrada${ordersCount === 1 ? '' : 's'}`;
+    document.getElementById('rep-kpi-cash').innerText = `$${totalCash.toLocaleString('es-AR')}`;
+    document.getElementById('rep-kpi-transfer').innerText = `$${totalTransfer.toLocaleString('es-AR')}`;
+    document.getElementById('rep-kpi-tips').innerText = `$${generalTipsPool.toLocaleString('es-AR')}`;
+    document.getElementById('rep-kpi-tip-split').innerText = `$${tipPerWaiter.toLocaleString('es-AR')} prom. (${waiterCount} mozos)`;
+    document.getElementById('rep-kpi-avg').innerText = `$${avgTicket.toLocaleString('es-AR')}`;
+
+    const kpiPendingTotalEl = document.getElementById('rep-kpi-pending-total');
+    const kpiPendingCountEl = document.getElementById('rep-kpi-pending-count');
+    const kpiCashPctEl = document.getElementById('rep-kpi-cash-pct');
+    const kpiTransferPctEl = document.getElementById('rep-kpi-transfer-pct');
+    const headerSubEl = document.getElementById('rep-header-subtitle');
+    if (kpiPendingTotalEl) kpiPendingTotalEl.innerText = `$${activeTablesTotal.toLocaleString('es-AR')}`;
+    if (kpiPendingCountEl) kpiPendingCountEl.innerText = `${activeTables.length} mesa${activeTables.length === 1 ? '' : 's'} sin cobrar`;
+    if (kpiCashPctEl) kpiCashPctEl.innerText = `${cashPctHeader}% del cobrado (${cashPayments.length})`;
+    if (kpiTransferPctEl) kpiTransferPctEl.innerText = `${transferPctHeader}% del cobrado (${transferPayments.length})`;
+    if (headerSubEl) {
+        headerSubEl.innerText = `${ordersCount} cobradas ($${totalSales.toLocaleString('es-AR')}) · ${activeTables.length} pendientes ($${activeTablesTotal.toLocaleString('es-AR')})`;
+    }
+
+    // Sección Destacada: Mesas Pendientes por Cobrar con Mozo Asociado
+    const pendingListEl = document.getElementById('rep-pending-tables-list');
+    const pendingBadgeEl = document.getElementById('rep-pending-tables-badge');
+    const enrichedPending = getEnrichedPendingTablesList(activeTables);
+
+    if (pendingBadgeEl) {
+        if (enrichedPending.length === 0) {
+            pendingBadgeEl.className = 'bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold px-3 py-1 rounded-full shrink-0 self-start sm:self-auto';
+            pendingBadgeEl.innerText = 'Todo cobrado • $0';
+        } else {
+            pendingBadgeEl.className = 'bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold px-3 py-1 rounded-full shrink-0 self-start sm:self-auto';
+            pendingBadgeEl.innerText = `${enrichedPending.length} pendiente${enrichedPending.length === 1 ? '' : 's'} • $${activeTablesTotal.toLocaleString('es-AR')}`;
+        }
+    }
+
+    if (pendingListEl) {
+        if (enrichedPending.length === 0) {
+            pendingListEl.innerHTML = `
+                <div class="flex items-center justify-center gap-2 py-4 px-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                    <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                    <span>¡Excelente! No quedan mesas pendientes por cobrar en el salón.</span>
+                </div>
+            `;
+        } else {
+            pendingListEl.innerHTML = `
+                <div class="divide-y divide-amber-100 border border-amber-200/70 rounded-xl overflow-hidden bg-amber-50/20">
+                    ${enrichedPending.map(pt => {
+                        const safeTable = String(pt.table || '').replace(/'/g, "\\'");
+                        return `
+                            <div class="p-3 bg-white hover:bg-amber-50/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                                <div class="min-w-0 flex-1 space-y-1">
+                                    <div class="flex items-center flex-wrap gap-1.5">
+                                        <strong class="text-sm font-black text-slate-900">${escapeHtmlSafe(pt.table)}</strong>
+                                        <span class="bg-blue-50 text-[#2563eb] border border-blue-200 px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1">
+                                            <i class="fa-solid fa-user text-[9px]"></i>
+                                            <span>Mozo: ${escapeHtmlSafe(pt.waiter)}</span>
+                                        </span>
+                                        <span class="${pt.statusClass} px-2 py-0.5 rounded-full text-[10px] font-bold">${escapeHtmlSafe(pt.statusLabel)}</span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-500 break-words leading-snug">${escapeHtmlSafe(pt.itemsSummary)}</p>
+                                </div>
+                                <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                                    <div class="text-left sm:text-right">
+                                        <span class="text-[10px] text-slate-400 uppercase font-semibold block">Saldo</span>
+                                        <strong class="text-base font-black text-amber-800">$${pt.total.toLocaleString('es-AR')}</strong>
+                                    </div>
+                                    <button type="button" onclick="openPaymentByTable('${safeTable}')"
+                                        class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2 rounded-xl text-xs shadow-sm inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0">
+                                        <i class="fa-solid fa-cash-register text-[11px]"></i>
+                                        <span>Cobrar</span>
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+                <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-100/70 border border-amber-200 text-xs font-extrabold text-amber-950">
+                    <span>Total pendiente por cobrar (${enrichedPending.length} mesa${enrichedPending.length === 1 ? '' : 's'})</span>
+                    <span class="text-sm">$${activeTablesTotal.toLocaleString('es-AR')}</span>
+                </div>
+            `;
+        }
+    }
 
     // Auditoría de Medios de Pago (Efectivo vs Transferencia + % propina real)
     const methodsAuditEl = document.getElementById('rep-payment-methods-audit');
@@ -9054,50 +9134,697 @@ function formatSavedNightDate(report) {
     return raw;
 }
 
+function getEnrichedPendingTablesList(activeTablesInput) {
+    const activeTables = Array.isArray(activeTablesInput)
+        ? activeTablesInput
+        : getAllShiftConsumptionRecords().filter(r => r.isActive);
+
+    return activeTables.map(r => {
+        const activeCmd = (kitchenOrders || []).find(k => k.table === r.table && k.status !== 'paid');
+        let waiterName = (activeCmd && activeCmd.waiterName) ? activeCmd.waiterName : (r.waiter || '');
+        if (!waiterName || waiterName === 'Mozo') {
+            const anyCmd = (kitchenOrders || []).find(k => k.table === r.table && k.waiterName);
+            waiterName = (anyCmd && anyCmd.waiterName) ? anyCmd.waiterName : 'Sin asignar';
+        }
+
+        let statusLabel = 'Sin enviar a cocina';
+        let statusClass = 'bg-slate-100 text-slate-700 border border-slate-200';
+        if (activeCmd) {
+            const pendingCount = (activeCmd.items || []).filter(i => (i.status || activeCmd.status) !== 'delivered').length;
+            if (activeCmd.status === 'ready') {
+                statusLabel = 'Listo para retirar';
+                statusClass = 'bg-blue-100 text-blue-800 border border-blue-200';
+            } else if (pendingCount > 0) {
+                const oldest = getOldestPendingItem(activeCmd.items);
+                const tStr = (oldest && oldest.sentAt) ? oldest.sentAt : activeCmd.time;
+                statusLabel = tStr ? `En cocina (${tStr} hs)` : 'En cocina';
+                statusClass = 'bg-amber-100 text-amber-900 border border-amber-300';
+            } else {
+                statusLabel = 'Entregada · Falta cobrar';
+                statusClass = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+            }
+        }
+
+        const cleanSummary = (r.items || []).map(i => `${i.qty}x ${stripBracketNotes(i.name)}`).join(', ') || r.itemsSummary || '';
+        return {
+            table: r.table,
+            waiter: waiterName,
+            statusLabel,
+            statusClass,
+            total: Number(r.total) || 0,
+            itemsSummary: cleanSummary,
+            items: r.items || []
+        };
+    }).sort((a, b) => (b.total - a.total) || String(a.table).localeCompare(String(b.table)));
+}
+
 function downloadNightReportPDF() {
-    const element = document.getElementById('pdf-report-container');
-    if (!element) return;
-
-    // Expand all scrollable containers so no tables, rankings, or items are cut off
-    const scrollContainers = element.querySelectorAll('.max-h-96, .max-h-72, .overflow-y-auto, [class*="max-h-"]');
-    const savedStyles = [];
-    scrollContainers.forEach(el => {
-        savedStyles.push({
-            el,
-            maxHeight: el.style.maxHeight,
-            overflow: el.style.overflow,
-            height: el.style.height
-        });
-        el.style.maxHeight = 'none';
-        el.style.overflow = 'visible';
-        el.style.height = 'auto';
-    });
-
-    const opt = {
-        margin: [8, 8, 8, 8],
-        filename: `Reporte_Turno_${new Date().toISOString().slice(0, 10)}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-    };
-
-    const restoreStyles = () => {
-        savedStyles.forEach(s => {
-            s.el.style.maxHeight = s.maxHeight;
-            s.el.style.overflow = s.overflow;
-            s.el.style.height = s.height;
-        });
-    };
+    const JsPDFCtor = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    if (!JsPDFCtor) {
+        showToast('Cargando motor PDF, intentá de nuevo en un segundo...', 'warning');
+        return;
+    }
 
     try {
-        html2pdf().set(opt).from(element).save().then(restoreStyles).catch(err => {
-            console.error('Error generating PDF:', err);
-            restoreStyles();
+        const doc = new JsPDFCtor({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+        const pageW = 210;
+        const pageH = 297;
+        const marginL = 14;
+        const marginR = 14;
+        const contentW = pageW - marginL - marginR; // 182mm
+        const bottomLimit = pageH - 18; // 279mm
+
+        const shiftInfo = getShiftDateInfo();
+        const cfg = getTicketConfigSafe();
+        const bizName = String(cfg.businessName || 'SARMIENTO').toUpperCase();
+        const emittedAt = `${new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${formatLocalTime24()} hs`;
+
+        // Recopilar todos los datos del turno actual
+        const allShiftRecords = getAllShiftConsumptionRecords();
+        const scopedRecords = getScopedReportRecords(allShiftRecords);
+        const activeTables = allShiftRecords.filter(r => r.isActive);
+        const enrichedPending = getEnrichedPendingTablesList(activeTables);
+        const activeTablesTotal = enrichedPending.reduce((acc, r) => acc + r.total, 0);
+
+        const totalSales = paymentHistory.reduce((acc, p) => acc + (Number(p.total) || 0), 0);
+        const cashPayments = paymentHistory.filter(p => p.method === 'Efectivo');
+        const transferPayments = paymentHistory.filter(p => p.method === 'Transferencia');
+        const totalCash = cashPayments.reduce((acc, p) => acc + (Number(p.total) || 0), 0);
+        const totalTransfer = transferPayments.reduce((acc, p) => acc + (Number(p.total) || 0), 0);
+        const cashTips = cashPayments.reduce((acc, p) => acc + (Number(p.tip) || 0), 0);
+        const transferTips = transferPayments.reduce((acc, p) => acc + (Number(p.tip) || 0), 0);
+        const ordersCount = paymentHistory.length;
+        const avgTicket = ordersCount > 0 ? Math.round(totalSales / ordersCount) : 0;
+        const projectedTotal = totalSales + activeTablesTotal;
+
+        const activeWaiters = staffList.filter(s => s.role.includes('Mozo'));
+        const waiterCount = Math.max(1, activeWaiters.length);
+        const tipPerWaiter = Math.round(generalTipsPool / waiterCount);
+
+        const catReport = computeCategorySales(scopedRecords);
+        const productRanking = computeProductRanking(scopedRecords);
+        const pizzaStats = computePizzaAndFlavorStats(scopedRecords);
+        const waiterStats = computeWaiterReportStats();
+        const hourlyData = computeHourlyBreakdown(paymentHistory);
+
+        const fmtMoney = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-AR')}`;
+        const safePdfText = (s) => String(s || '')
+            .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        let y = 0;
+
+        // Encabezado compacto en páginas 2+
+        const drawContinuationHeader = () => {
+            doc.setFillColor(15, 23, 42);
+            doc.rect(0, 0, pageW, 13, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.text(`${bizName} · REPORTE NOCTURNO`, marginL, 8.5);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.setTextColor(203, 213, 225);
+            doc.text(safePdfText(shiftInfo.shiftTitle), pageW - marginR, 8.5, { align: 'right' });
+            y = 20;
+        };
+
+        const ensureSpace = (neededMm, onNewPageCallback) => {
+            if (y + neededMm > bottomLimit) {
+                doc.addPage();
+                drawContinuationHeader();
+                if (typeof onNewPageCallback === 'function') onNewPageCallback();
+                return true;
+            }
+            return false;
+        };
+
+        const drawSectionTitle = (title, subtitle) => {
+            ensureSpace(18);
+            doc.setFillColor(37, 99, 235);
+            doc.rect(marginL, y, 2.5, 5.5, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.setTextColor(15, 23, 42);
+            doc.text(safePdfText(title), marginL + 5, y + 4.3);
+            if (subtitle) {
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(8);
+                doc.setTextColor(100, 116, 139);
+                doc.text(safePdfText(subtitle), pageW - marginR, y + 4.3, { align: 'right' });
+            }
+            y += 7.5;
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.3);
+            doc.line(marginL, y, pageW - marginR, y);
+            y += 3.5;
+        };
+
+        // ================= PORTADA / ENCABEZADO PRINCIPAL (PÁGINA 1) =================
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageW, 32, 'F');
+        doc.setFillColor(37, 99, 235);
+        doc.rect(0, 32, pageW, 1.5, 'F');
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(17);
+        doc.text(safePdfText(bizName), marginL, 13.5);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text('REPORTE OFICIAL DE TURNO Y AUDITORÍA DE CAJA', marginL, 20.5);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10.5);
+        doc.setTextColor(255, 255, 255);
+        doc.text(safePdfText(shiftInfo.shiftTitle), pageW - marginR, 13.5, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(203, 213, 225);
+        doc.text(`Emitido: ${emittedAt}`, pageW - marginR, 20.5, { align: 'right' });
+        doc.text(`Cobradas: ${ordersCount} · Pendientes en salón: ${enrichedPending.length}`, pageW - marginR, 26.5, { align: 'right' });
+
+        y = 40;
+
+        // ================= TARJETAS KPI (2 FILAS x 3 COLUMNAS) =================
+        const kpiCards = [
+            { label: 'FACTURACIÓN COBRADA', value: fmtMoney(totalSales), sub: `${ordersCount} mesas cobradas`, accent: [15, 23, 42] },
+            { label: 'PENDIENTE POR COBRAR', value: fmtMoney(activeTablesTotal), sub: `${enrichedPending.length} mesas en salón`, accent: [217, 119, 6] },
+            { label: 'TOTAL DEL TURNO (PROYECTADO)', value: fmtMoney(projectedTotal), sub: 'Cobrado + salón activo', accent: [37, 99, 235] },
+            { label: 'EFECTIVO EN CAJA', value: fmtMoney(totalCash), sub: `${cashPayments.length} cobros · ${totalSales > 0 ? Math.round((totalCash / totalSales) * 100) : 0}%`, accent: [5, 150, 105] },
+            { label: 'TRANSFERENCIAS', value: fmtMoney(totalTransfer), sub: `${transferPayments.length} cobros · ${totalSales > 0 ? Math.round((totalTransfer / totalSales) * 100) : 0}%`, accent: [79, 70, 229] },
+            { label: 'POZO DE PROPINAS', value: fmtMoney(generalTipsPool), sub: `${fmtMoney(tipPerWaiter)} prom. (${waiterCount} mozos) · Ticket ${fmtMoney(avgTicket)}`, accent: [2, 132, 199] }
+        ];
+
+        const gap = 3.5;
+        const cardW = (contentW - gap * 2) / 3;
+        const cardH = 19;
+        kpiCards.forEach((card, idx) => {
+            const col = idx % 3;
+            const row = Math.floor(idx / 3);
+            const cx = marginL + col * (cardW + gap);
+            const cy = y + row * (cardH + 3);
+
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.3);
+            doc.roundedRect(cx, cy, cardW, cardH, 2, 2, 'FD');
+
+            doc.setFillColor(card.accent[0], card.accent[1], card.accent[2]);
+            doc.rect(cx, cy, cardW, 1.4, 'F');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6.8);
+            doc.setTextColor(100, 116, 139);
+            doc.text(card.label, cx + 3, cy + 5.5);
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(12.5);
+            doc.setTextColor(15, 23, 42);
+            doc.text(card.value, cx + 3, cy + 12.2);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6.8);
+            doc.setTextColor(100, 116, 139);
+            const subLines = doc.splitTextToSize(card.sub, cardW - 6);
+            doc.text(subLines[0] || '', cx + 3, cy + 16.6);
         });
+        y += cardH * 2 + 10;
+
+        // ================= SECCIÓN 1: MESAS PENDIENTES POR COBRAR =================
+        drawSectionTitle('1. Mesas Pendientes por Cobrar', `${enrichedPending.length} pendientes · ${fmtMoney(activeTablesTotal)}`);
+
+        if (enrichedPending.length === 0) {
+            ensureSpace(10);
+            doc.setFillColor(236, 253, 245);
+            doc.setDrawColor(167, 243, 208);
+            doc.roundedRect(marginL, y, contentW, 9, 1.5, 1.5, 'FD');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(6, 95, 70);
+            doc.text('Todas las mesas del turno fueron cobradas. No hay saldos pendientes en el salón.', marginL + 4, y + 5.8);
+            y += 13;
+        } else {
+            const drawPendingHeader = () => {
+                doc.setFillColor(254, 243, 199);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.setTextColor(120, 53, 15);
+                doc.text('MESA / PEDIDO', marginL + 2.5, y + 4.8);
+                doc.text('MOZO ASOCIADO', marginL + 40, y + 4.8);
+                doc.text('ESTADO', marginL + 75, y + 4.8);
+                doc.text('DETALLE', marginL + 112, y + 4.8);
+                doc.text('SALDO', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(15);
+            drawPendingHeader();
+
+            enrichedPending.forEach((pt, idx) => {
+                const tableLines = doc.splitTextToSize(safePdfText(pt.table), 35);
+                const waiterLines = doc.splitTextToSize(safePdfText(pt.waiter), 33);
+                const statusLines = doc.splitTextToSize(safePdfText(pt.statusLabel), 34);
+                const detailLines = doc.splitTextToSize(safePdfText(pt.itemsSummary), 46);
+                const maxLines = Math.max(tableLines.length, waiterLines.length, statusLines.length, detailLines.length, 1);
+                const rowH = Math.max(7.5, maxLines * 3.8 + 3);
+
+                ensureSpace(rowH + 2, drawPendingHeader);
+
+                if (idx % 2 === 1) {
+                    doc.setFillColor(255, 251, 235);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setDrawColor(241, 245, 249);
+                doc.line(marginL, y + rowH, pageW - marginR, y + rowH);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8);
+                doc.setTextColor(15, 23, 42);
+                doc.text(tableLines, marginL + 2.5, y + 4.5);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(37, 99, 235);
+                doc.text(waiterLines, marginL + 40, y + 4.5);
+
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(7.5);
+                doc.setTextColor(100, 116, 139);
+                doc.text(statusLines, marginL + 75, y + 4.5);
+
+                doc.setFontSize(7);
+                doc.setTextColor(71, 85, 105);
+                doc.text(detailLines, marginL + 112, y + 4.5);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8.5);
+                doc.setTextColor(180, 83, 9);
+                doc.text(fmtMoney(pt.total), pageW - marginR - 2.5, y + 4.5, { align: 'right' });
+
+                y += rowH;
+            });
+
+            ensureSpace(10);
+            doc.setFillColor(254, 243, 199);
+            doc.rect(marginL, y, contentW, 8, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(120, 53, 15);
+            doc.text(`TOTAL PENDIENTE POR COBRAR (${enrichedPending.length} mesas)`, marginL + 2.5, y + 5.4);
+            doc.text(fmtMoney(activeTablesTotal), pageW - marginR - 2.5, y + 5.4, { align: 'right' });
+            y += 13;
+        }
+
+        // ================= SECCIÓN 2: MEDIOS DE PAGO Y FLUJO HORARIO =================
+        drawSectionTitle('2. Auditoría de Medios de Pago', `Total ingresado (Ventas + Propinas): ${fmtMoney(totalSales + generalTipsPool)}`);
+        const drawPayMethodHeader = () => {
+            doc.setFillColor(241, 245, 249);
+            doc.rect(marginL, y, contentW, 7, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(51, 65, 85);
+            doc.text('MEDIO DE PAGO', marginL + 2.5, y + 4.8);
+            doc.text('COBROS', marginL + 58, y + 4.8, { align: 'right' });
+            doc.text('% PART.', marginL + 84, y + 4.8, { align: 'right' });
+            doc.text('TICKET PROM.', marginL + 118, y + 4.8, { align: 'right' });
+            doc.text('PROPINAS', marginL + 148, y + 4.8, { align: 'right' });
+            doc.text('FACTURACIÓN', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+            y += 7;
+        };
+        ensureSpace(28);
+        drawPayMethodHeader();
+
+        const methodRows = [
+            {
+                name: 'Efectivo',
+                count: cashPayments.length,
+                pct: totalSales > 0 ? `${Math.round((totalCash / totalSales) * 1000) / 10}%` : '0%',
+                avg: fmtMoney(cashPayments.length > 0 ? Math.round(totalCash / cashPayments.length) : 0),
+                tips: fmtMoney(cashTips),
+                total: fmtMoney(totalCash)
+            },
+            {
+                name: 'Transferencia / Digital',
+                count: transferPayments.length,
+                pct: totalSales > 0 ? `${Math.round((totalTransfer / totalSales) * 1000) / 10}%` : '0%',
+                avg: fmtMoney(transferPayments.length > 0 ? Math.round(totalTransfer / transferPayments.length) : 0),
+                tips: fmtMoney(transferTips),
+                total: fmtMoney(totalTransfer)
+            }
+        ];
+
+        methodRows.forEach((mr, idx) => {
+            const rowH = 7.2;
+            if (idx % 2 === 1) {
+                doc.setFillColor(248, 250, 252);
+                doc.rect(marginL, y, contentW, rowH, 'F');
+            }
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            doc.setTextColor(15, 23, 42);
+            doc.text(mr.name, marginL + 2.5, y + 4.8);
+            doc.setFont('helvetica', 'normal');
+            doc.text(String(mr.count), marginL + 58, y + 4.8, { align: 'right' });
+            doc.text(mr.pct, marginL + 84, y + 4.8, { align: 'right' });
+            doc.text(mr.avg, marginL + 118, y + 4.8, { align: 'right' });
+            doc.text(mr.tips, marginL + 148, y + 4.8, { align: 'right' });
+            doc.setFont('helvetica', 'bold');
+            doc.text(mr.total, pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+            y += rowH;
+        });
+
+        doc.setFillColor(15, 23, 42);
+        doc.rect(marginL, y, contentW, 7.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text('TOTAL COBRADO', marginL + 2.5, y + 5);
+        doc.text(String(ordersCount), marginL + 58, y + 5, { align: 'right' });
+        doc.text('100%', marginL + 84, y + 5, { align: 'right' });
+        doc.text(fmtMoney(avgTicket), marginL + 118, y + 5, { align: 'right' });
+        doc.text(fmtMoney(generalTipsPool), marginL + 148, y + 5, { align: 'right' });
+        doc.text(fmtMoney(totalSales), pageW - marginR - 2.5, y + 5, { align: 'right' });
+        y += 12.5;
+
+        // ================= SECCIÓN 3: RENDIMIENTO POR MOZO =================
+        const waiterEntries = Object.entries(waiterStats).sort((a, b) => (b[1].sales - a[1].sales) || (b[1].tips - a[1].tips));
+        if (waiterEntries.length > 0) {
+            drawSectionTitle('3. Rendimiento por Mozo y Propinas', `${waiterEntries.length} integrantes`);
+            const drawWaiterHeader = () => {
+                doc.setFillColor(241, 245, 249);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.setTextColor(51, 65, 85);
+                doc.text('MOZO', marginL + 2.5, y + 4.8);
+                doc.text('MESAS COBRADAS', marginL + 85, y + 4.8, { align: 'right' });
+                doc.text('VENTAS GENERADAS', marginL + 135, y + 4.8, { align: 'right' });
+                doc.text('PROPINAS', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(16);
+            drawWaiterHeader();
+
+            waiterEntries.forEach(([wName, st], idx) => {
+                const rowH = 7;
+                ensureSpace(rowH + 1, drawWaiterHeader);
+                if (idx % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8);
+                doc.setTextColor(15, 23, 42);
+                doc.text(safePdfText(wName), marginL + 2.5, y + 4.8);
+                doc.setFont('helvetica', 'normal');
+                doc.text(String(st.closed || 0), marginL + 85, y + 4.8, { align: 'right' });
+                doc.text(fmtMoney(st.sales || 0), marginL + 135, y + 4.8, { align: 'right' });
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(37, 99, 235);
+                doc.text(fmtMoney(st.tips || 0), pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += rowH;
+            });
+            y += 6;
+        }
+
+        // ================= SECCIÓN 4: VENTAS POR CATEGORÍA =================
+        const scopeLabel = activeReportScope === 'paid' ? 'Solo Cobrado' : (activeReportScope === 'active' ? 'Solo Salón Activo' : 'Todo el Turno (Cobrado + Salón)');
+        drawSectionTitle('4. Ventas por Categoría (Toda la Carta)', `${scopeLabel} · ${fmtMoney(catReport.grandRevenue)}`);
+
+        if (catReport.categories.length === 0) {
+            ensureSpace(9);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text('Sin consumos registrados en este alcance.', marginL + 2, y + 4);
+            y += 10;
+        } else {
+            catReport.categories.forEach(cat => {
+                const prods = Object.values(cat.products || {}).sort((a, b) => (b.revenue - a.revenue) || ((b.units + b.persons) - (a.units + a.persons)));
+                ensureSpace(16);
+
+                // Banda de categoría
+                doc.setFillColor(30, 41, 59);
+                doc.rect(marginL, y, contentW, 7.2, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8.2);
+                doc.setTextColor(255, 255, 255);
+                doc.text(safePdfText(cat.name).toUpperCase(), marginL + 2.5, y + 5);
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(7.5);
+                doc.setTextColor(203, 213, 225);
+                doc.text(formatSalesQtyLabel(cat.units, cat.persons), marginL + 128, y + 5, { align: 'right' });
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8.2);
+                doc.setTextColor(255, 255, 255);
+                doc.text(fmtMoney(cat.revenue), pageW - marginR - 2.5, y + 5, { align: 'right' });
+                y += 7.2;
+
+                prods.forEach((pr, idx) => {
+                    const nameLines = doc.splitTextToSize(safePdfText(pr.name), 106);
+                    const rowH = Math.max(6.2, nameLines.length * 3.6 + 2.4);
+                    ensureSpace(rowH + 1);
+                    if (idx % 2 === 1) {
+                        doc.setFillColor(248, 250, 252);
+                        doc.rect(marginL, y, contentW, rowH, 'F');
+                    }
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(7.8);
+                    doc.setTextColor(30, 41, 59);
+                    doc.text(nameLines, marginL + 3.5, y + 4.2);
+                    doc.setTextColor(100, 116, 139);
+                    doc.text(formatSalesQtyLabel(pr.units, pr.persons), marginL + 128, y + 4.2, { align: 'right' });
+                    doc.setFont('helvetica', 'bold');
+                    doc.setTextColor(15, 23, 42);
+                    doc.text(fmtMoney(pr.revenue), pageW - marginR - 2.5, y + 4.2, { align: 'right' });
+                    y += rowH;
+                });
+                y += 3.5;
+            });
+        }
+
+        // ================= SECCIÓN 5: RANKING + GUSTOS DE PIZZA + FLUJO HORARIO =================
+        if (productRanking.length > 0) {
+            drawSectionTitle('5. Ranking de Productos Más Vendidos', `Top ${Math.min(15, productRanking.length)}`);
+            const drawRankHeader = () => {
+                doc.setFillColor(241, 245, 249);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.setTextColor(51, 65, 85);
+                doc.text('#', marginL + 2.5, y + 4.8);
+                doc.text('PRODUCTO', marginL + 12, y + 4.8);
+                doc.text('CATEGORÍA', marginL + 100, y + 4.8);
+                doc.text('CANTIDAD', marginL + 142, y + 4.8, { align: 'right' });
+                doc.text('FACTURACIÓN', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(16);
+            drawRankHeader();
+
+            productRanking.slice(0, 15).forEach((item, idx) => {
+                const rowH = 6.5;
+                ensureSpace(rowH + 1, drawRankHeader);
+                if (idx % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.8);
+                doc.setTextColor(37, 99, 235);
+                doc.text(String(idx + 1), marginL + 2.5, y + 4.5);
+                doc.setTextColor(15, 23, 42);
+                doc.text(safePdfText(item.name).slice(0, 48), marginL + 12, y + 4.5);
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(100, 116, 139);
+                doc.text(safePdfText(item.catName || '').slice(0, 22), marginL + 100, y + 4.5);
+                doc.text(item.isPersons ? `${item.qty} pers.` : `${item.qty} u.`, marginL + 142, y + 4.5, { align: 'right' });
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(15, 23, 42);
+                doc.text(fmtMoney(item.revenue), pageW - marginR - 2.5, y + 4.5, { align: 'right' });
+                y += rowH;
+            });
+            y += 6;
+        }
+
+        if (pizzaStats.sortedFlavors.length > 0) {
+            const pzSub = pizzaStats.librePersonsTotal > 0
+                ? `Pizza Libre: ${pizzaStats.librePersonsTotal} pers. (${pizzaStats.libreRoundsCount} rondas) · Carta: ${pizzaStats.traditionalPizzasCount} u.`
+                : `Carta: ${pizzaStats.traditionalPizzasCount} pizzas`;
+            drawSectionTitle('6. Gustos de Pizza Más Pedidos', pzSub);
+            const drawPzHeader = () => {
+                doc.setFillColor(254, 243, 199);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.setTextColor(120, 53, 15);
+                doc.text('#', marginL + 2.5, y + 4.8);
+                doc.text('GUSTO DE PIZZA', marginL + 12, y + 4.8);
+                doc.text('TOTAL', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(15);
+            drawPzHeader();
+
+            pizzaStats.sortedFlavors.slice(0, 12).forEach((fl, idx) => {
+                const rowH = 6.4;
+                ensureSpace(rowH + 1, drawPzHeader);
+                if (idx % 2 === 1) {
+                    doc.setFillColor(255, 251, 235);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.8);
+                doc.setTextColor(180, 83, 9);
+                doc.text(String(idx + 1), marginL + 2.5, y + 4.4);
+                doc.setTextColor(15, 23, 42);
+                doc.text(safePdfText(fl.name), marginL + 12, y + 4.4);
+                doc.text(`${fl.total} u.`, pageW - marginR - 2.5, y + 4.4, { align: 'right' });
+                y += rowH;
+            });
+            y += 6;
+        }
+
+        if (hourlyData.length > 0) {
+            drawSectionTitle('7. Flujo de Cobros por Franja Horaria', `${hourlyData.length} franjas`);
+            const drawHourHeader = () => {
+                doc.setFillColor(241, 245, 249);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.setTextColor(51, 65, 85);
+                doc.text('FRANJA HORARIA', marginL + 2.5, y + 4.8);
+                doc.text('MESAS COBRADAS', marginL + 85, y + 4.8, { align: 'right' });
+                doc.text('PROPINAS', marginL + 135, y + 4.8, { align: 'right' });
+                doc.text('FACTURACIÓN', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(15);
+            drawHourHeader();
+
+            hourlyData.forEach((h, idx) => {
+                const rowH = 6.5;
+                ensureSpace(rowH + 1, drawHourHeader);
+                if (idx % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.8);
+                doc.setTextColor(15, 23, 42);
+                doc.text(safePdfText(h.label), marginL + 2.5, y + 4.5);
+                doc.setFont('helvetica', 'normal');
+                doc.text(String(h.tables), marginL + 85, y + 4.5, { align: 'right' });
+                doc.text(fmtMoney(h.tips), marginL + 135, y + 4.5, { align: 'right' });
+                doc.setFont('helvetica', 'bold');
+                doc.text(fmtMoney(h.total), pageW - marginR - 2.5, y + 4.5, { align: 'right' });
+                y += rowH;
+            });
+            y += 6;
+        }
+
+        // ================= SECCIÓN 8: DETALLE COMPLETO DE MESAS COBRADAS =================
+        drawSectionTitle('8. Detalle Completo de Mesas Cobradas', `${ordersCount} cobros · ${fmtMoney(totalSales)}`);
+        if (paymentHistory.length === 0) {
+            ensureSpace(9);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text('Todavía no se registraron cobros en este turno.', marginL + 2, y + 4);
+            y += 10;
+        } else {
+            const drawPaidHeader = () => {
+                doc.setFillColor(15, 23, 42);
+                doc.rect(marginL, y, contentW, 7, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.4);
+                doc.setTextColor(255, 255, 255);
+                doc.text('MESA', marginL + 2.5, y + 4.8);
+                doc.text('HORA', marginL + 38, y + 4.8);
+                doc.text('MOZO', marginL + 60, y + 4.8);
+                doc.text('MEDIO', marginL + 98, y + 4.8);
+                doc.text('PROPINA', marginL + 148, y + 4.8, { align: 'right' });
+                doc.text('TOTAL', pageW - marginR - 2.5, y + 4.8, { align: 'right' });
+                y += 7;
+            };
+            ensureSpace(16);
+            drawPaidHeader();
+
+            paymentHistory.forEach((p, idx) => {
+                const summaryText = safePdfText(p.itemsSummary || (Array.isArray(p.items) ? p.items.map(i => `${i.qty}x ${stripBracketNotes(i.name)}`).join(', ') : ''));
+                const summaryLines = summaryText ? doc.splitTextToSize(summaryText, contentW - 6) : [];
+                const rowH = 6.2 + (summaryLines.length > 0 ? summaryLines.length * 3.4 + 2 : 0.8);
+
+                ensureSpace(rowH + 1, drawPaidHeader);
+
+                if (idx % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(marginL, y, contentW, rowH, 'F');
+                }
+                doc.setDrawColor(226, 232, 240);
+                doc.setLineWidth(0.2);
+                doc.line(marginL, y + rowH, pageW - marginR, y + rowH);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8);
+                doc.setTextColor(15, 23, 42);
+                doc.text(safePdfText(p.table).slice(0, 20), marginL + 2.5, y + 4.4);
+
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(7.5);
+                doc.setTextColor(100, 116, 139);
+                doc.text(safePdfText(p.time || '-').slice(0, 12), marginL + 38, y + 4.4);
+
+                doc.setTextColor(37, 99, 235);
+                doc.setFont('helvetica', 'bold');
+                doc.text(safePdfText(p.waiter || '-').slice(0, 20), marginL + 60, y + 4.4);
+
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(51, 65, 85);
+                doc.text(safePdfText(p.method || '-').slice(0, 16), marginL + 98, y + 4.4);
+
+                doc.setTextColor(5, 150, 105);
+                doc.text(fmtMoney(p.tip || 0), marginL + 148, y + 4.4, { align: 'right' });
+
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(15, 23, 42);
+                doc.text(fmtMoney(p.total || 0), pageW - marginR - 2.5, y + 4.4, { align: 'right' });
+
+                if (summaryLines.length > 0) {
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(6.9);
+                    doc.setTextColor(100, 116, 139);
+                    doc.text(summaryLines, marginL + 3, y + 8.3);
+                }
+
+                y += rowH;
+            });
+        }
+
+        // ================= PIE DE PÁGINA EN TODAS LAS HOJAS =================
+        const totalPages = doc.getNumberOfPages();
+        for (let pNum = 1; pNum <= totalPages; pNum++) {
+            doc.setPage(pNum);
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.3);
+            doc.line(marginL, pageH - 13, pageW - marginR, pageH - 13);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(`${bizName} POS · ${safePdfText(shiftInfo.shiftTitle)}`, marginL, pageH - 8);
+            doc.text(`Página ${pNum} de ${totalPages}`, pageW - marginR, pageH - 8, { align: 'right' });
+        }
+
+        const safeFileDate = new Date().toISOString().slice(0, 10);
+        doc.save(`Reporte_${bizName.replace(/\s+/g, '_')}_${safeFileDate}.pdf`);
+        showToast('PDF del turno generado y descargado', 'success');
     } catch (e) {
-        console.error('Error initiating PDF:', e);
-        restoreStyles();
+        console.error('Error generando PDF vectorial:', e);
+        showToast('Error al generar el PDF del turno', 'error');
     }
 }
 
