@@ -1824,6 +1824,21 @@ function getPizzaFlavorsCatalog() {
     return OFFICIAL_PIZZAS;
 }
 
+function getPizzaHalfPrice(item) {
+    if (!item) return 0;
+    if (Number(item.halfPrice) > 0) return Number(item.halfPrice);
+    return Math.round((Number(item.price) || 0) / 2);
+}
+
+function getTwoFlavorPizzaPrice(f1, f2) {
+    if (!f1 || !f2) return 0;
+    const hasCustomHalf = (Number(f1.halfPrice) > 0) || (Number(f2.halfPrice) > 0);
+    if (hasCustomHalf) {
+        return getPizzaHalfPrice(f1) + getPizzaHalfPrice(f2);
+    }
+    return Math.round((Number(f1.price) + Number(f2.price)) / 2);
+}
+
 function setPizzaSelectionMode(mode) {
     pizzaSelectionMode = mode;
     selectedPizzaFlavors = [];
@@ -2176,9 +2191,9 @@ function onPizzaItemClicked(itemId) {
     }
     const tableItems = ordersByTable[currentTable].items;
 
-    // MODO 0.5: Media Pizza (1/2 pizza al 50% del valor)
+    // MODO 0.5: Media Pizza (1/2 pizza usando precio configurado de media pizza o 50%)
     if (pizzaSelectionMode === 0.5) {
-        const halfPrice = Math.round(Number(item.price) / 2);
+        const halfPrice = getPizzaHalfPrice(item);
         const pizzaTitle = `Media Pizza ${item.name} (1/2)`;
         const existing = tableItems.find(i => i.name === pizzaTitle && Number(i.price) === Number(halfPrice) && !(i.note || '').trim());
         if (existing) {
@@ -2213,6 +2228,8 @@ function onPizzaItemClicked(itemId) {
         } else {
             tableItems.push({
                 id: `pz_${Date.now().toString().slice(-6)}_${Math.floor(Math.random() * 1000)}`,
+                menuItemId: item.id,
+                categoryId: 'pizzas',
                 name: pizzaTitle,
                 price: item.price,
                 qty: 1,
@@ -2228,7 +2245,7 @@ function onPizzaItemClicked(itemId) {
         return;
     }
 
-    // MODO 2: Dos gustos (marcas 2 pizzas y se agrega en formato Gusto1 / Gusto2)
+    // MODO 2: Dos gustos (marcas 2 pizzas y se suma media + media)
     if (pizzaSelectionMode === 2) {
         if (selectedPizzaFlavors.length === 0) {
             selectedPizzaFlavors.push(item);
@@ -2237,7 +2254,7 @@ function onPizzaItemClicked(itemId) {
         } else if (selectedPizzaFlavors.length === 1) {
             const f1 = selectedPizzaFlavors[0];
             const f2 = item;
-            const avgPrice = Math.round((f1.price + f2.price) / 2);
+            const avgPrice = getTwoFlavorPizzaPrice(f1, f2);
             const pizzaTitle = `Pizza: ${f1.name} / ${f2.name}`;
 
             const existing = tableItems.find(i => i.name === pizzaTitle && Number(i.price) === Number(avgPrice) && !(i.note || '').trim());
@@ -2466,9 +2483,9 @@ function updatePizzaBuilderPreview() {
         pizzaTitle = `Pizza ${f1.name} (Entera)`;
         calcText = `$${unitPrice.toLocaleString()} c/u (Pizza completa de 1 gusto)`;
     } else if (count === 2) {
-        unitPrice = Math.round((f1.price + f2.price) / 2);
+        unitPrice = getTwoFlavorPizzaPrice(f1, f2);
         pizzaTitle = `Pizza 2 Gustos: 1/2 ${f1.name} + 1/2 ${f2.name}`;
-        calcText = `1/2 ${f1.name} + 1/2 ${f2.name} = $${unitPrice.toLocaleString()} c/u`;
+        calcText = `1/2 ${f1.name} ($${getPizzaHalfPrice(f1).toLocaleString()}) + 1/2 ${f2.name} ($${getPizzaHalfPrice(f2).toLocaleString()}) = $${unitPrice.toLocaleString()} c/u`;
     } else if (count === 3) {
         unitPrice = 20000; // PRECIO FIJO DE $20.000
         pizzaTitle = `Pizza 3 Gustos: 1/3 ${f1.name} + 1/3 ${f2.name} + 1/3 ${f3.name}`;
@@ -2681,7 +2698,7 @@ function renderMenuGrid() {
             if (pizzaSelectionMode === 0.5) {
                 statusBarHtml = `
                     <div class="mt-2 py-1.5 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
-                        <span>Modo <strong>Media Pizza (1/2)</strong>: tocá cualquier gusto para agregar media pizza al 50% del precio.</span>
+                        <span>Modo <strong>Media Pizza (1/2)</strong>: tocá cualquier gusto para agregar media pizza.</span>
                     </div>
                 `;
             } else if (pizzaSelectionMode === 2) {
@@ -2840,7 +2857,7 @@ function renderMenuGrid() {
         }
 
         const displayCardPrice = (isPizza && !isPizzaLibre && pizzaSelectionMode === 0.5)
-            ? Math.round(Number(item.price) / 2)
+            ? getPizzaHalfPrice(item)
             : Number(item.price);
 
         return `
@@ -7004,7 +7021,10 @@ function renderAdminMenuManager() {
                                         ${item.desc ? `<p class="text-[11px] text-slate-400 truncate">${item.desc}</p>` : ''}
                                     </div>
                                     <div class="flex items-center space-x-1 shrink-0">
-                                        <span class="font-bold text-slate-900 mr-1">$${item.price.toLocaleString()}</span>
+                                        <div class="text-right mr-1">
+                                            <span class="font-bold text-slate-900 block">$${item.price.toLocaleString()}</span>
+                                            ${(cKey === 'pizzas' && item.id !== 'pz_libre' && !item.name.toLowerCase().includes('pizza libre')) ? `<span class="text-[10px] font-bold text-emerald-700 block">1/2: $${getPizzaHalfPrice(item).toLocaleString()}</span>` : ''}
+                                        </div>
                                         <button type="button" onclick="toggleItemAvailableToday('${cKey}', '${item.id}')"
                                             class="px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${isAvail ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200' : 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'}"
                                             title="Activar o pausar este plato">
@@ -7248,6 +7268,9 @@ async function addNewMenuItem() {
     const catKey = document.getElementById('new-item-cat').value;
     const name = document.getElementById('new-item-name').value.trim();
     const price = parseFloat(document.getElementById('new-item-price').value);
+    const halfPriceEl = document.getElementById('new-item-half-price');
+    const rawHalfPrice = halfPriceEl ? parseFloat(halfPriceEl.value) : NaN;
+    const halfPrice = (!isNaN(rawHalfPrice) && rawHalfPrice > 0) ? rawHalfPrice : null;
     const desc = document.getElementById('new-item-desc').value.trim();
     const subcatEl = document.getElementById('new-item-subcat');
     const perPersonEl = document.getElementById('new-item-per-person');
@@ -7264,6 +7287,7 @@ async function addNewMenuItem() {
         id: newItemId,
         name: name,
         price: price,
+        halfPrice: halfPrice,
         desc: desc,
         subcategory: subcategory,
         perPerson: perPerson,
@@ -7282,6 +7306,7 @@ async function addNewMenuItem() {
 
     document.getElementById('new-item-name').value = "";
     document.getElementById('new-item-price').value = "";
+    if (halfPriceEl) halfPriceEl.value = "";
     document.getElementById('new-item-desc').value = "";
     if (subcatEl) subcatEl.value = "";
     if (perPersonEl) perPersonEl.checked = false;
@@ -7290,7 +7315,7 @@ async function addNewMenuItem() {
         const res = await fetch('/api/menu/item', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: newItemId, categoryId: catKey, name, price, desc, subcategory, perPerson })
+            body: JSON.stringify({ id: newItemId, categoryId: catKey, name, price, halfPrice, desc, subcategory, perPerson })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -7347,6 +7372,16 @@ function openEditMenuItemModal(catKey, itemId) {
     document.getElementById('edit-item-id').value = item.id;
     document.getElementById('edit-item-name').value = item.name;
     document.getElementById('edit-item-price').value = item.price;
+    const halfGroup = document.getElementById('edit-item-half-price-group');
+    const halfInput = document.getElementById('edit-item-half-price');
+    const isRegularPizza = catKey === 'pizzas' && item.id !== 'pz_libre' && !String(item.name || '').toLowerCase().includes('pizza libre');
+    if (halfGroup) {
+        if (isRegularPizza) halfGroup.classList.remove('hidden');
+        else halfGroup.classList.add('hidden');
+    }
+    if (halfInput) {
+        halfInput.value = (Number(item.halfPrice) > 0) ? item.halfPrice : '';
+    }
     document.getElementById('edit-item-desc').value = item.desc || '';
     const subcatEl = document.getElementById('edit-item-subcat');
     if (subcatEl) subcatEl.value = item.subcategory || '';
@@ -7365,6 +7400,9 @@ async function saveEditedMenuItem() {
     const itemId = document.getElementById('edit-item-id').value;
     const name = document.getElementById('edit-item-name').value.trim();
     const price = parseFloat(document.getElementById('edit-item-price').value) || 0;
+    const halfInput = document.getElementById('edit-item-half-price');
+    const rawHalf = halfInput ? parseFloat(halfInput.value) : NaN;
+    const halfPrice = (!isNaN(rawHalf) && rawHalf > 0) ? rawHalf : null;
     const desc = document.getElementById('edit-item-desc').value.trim();
     const subcatEl = document.getElementById('edit-item-subcat');
     const perPersonEl = document.getElementById('edit-item-per-person');
@@ -7383,6 +7421,7 @@ async function saveEditedMenuItem() {
             oldName = item.name || name;
             item.name = name;
             item.price = price;
+            item.halfPrice = halfPrice;
             item.desc = desc;
             item.subcategory = subcategory;
             item.perPerson = perPerson;
@@ -7399,24 +7438,45 @@ async function saveEditedMenuItem() {
     const targetNewBase = cleanBase(name);
     const targetOldBase = cleanBase(oldName);
     const isLibreItem = itemId === 'pz_libre' || targetNewBase === 'pizza libre';
+    const effectiveHalfPrice = halfPrice || Math.round(price / 2);
+    const allPizzas = (catKey === 'pizzas') ? getPizzaFlavorsCatalog() : [];
 
-    const matchesEditedItem = (it) => {
-        if (!it) return false;
+    const computeNextItemPrice = (it) => {
+        if (!it) return null;
+        const rawName = String(it.name || '').trim();
+        const rawLower = cleanBase(rawName);
         if (isLibreItem) {
-            const itIsLibre = Boolean(it.isPizzaLibre || (it.id && String(it.id).startsWith('pz_libre')) || /^pizza\s+libre/i.test(String(it.name || '')));
-            return itIsLibre && Number(it.price) > 0;
+            const itIsLibre = Boolean(it.isPizzaLibre || (it.id && String(it.id).startsWith('pz_libre')) || /^pizza\s+libre/i.test(rawName));
+            return (itIsLibre && Number(it.price) > 0) ? price : null;
         }
-        if (it.id === itemId || it.menuItemId === itemId) return true;
-        if (it.id && String(it.id).startsWith(itemId + '_p_')) return true;
-        const itBase = cleanBase(it.baseName || it.name);
-        if (itBase && (itBase === targetNewBase || (targetOldBase && itBase === targetOldBase))) return true;
         if (catKey === 'pizzas') {
-            const rawLower = cleanBase(it.name);
-            if (rawLower === `pizza ${targetNewBase} (entera)` || (targetOldBase && rawLower === `pizza ${targetOldBase} (entera)`)) {
-                return true;
+            if (it.isHalfPizza || /^media\s+pizza\b/i.test(rawName)) {
+                const flavorClean = rawLower.replace(/^media\s+pizza\s+/i, '').replace(/\(1\/2\)/i, '').trim();
+                if (it.menuItemId === itemId || flavorClean === targetNewBase || (targetOldBase && flavorClean === targetOldBase)) {
+                    return effectiveHalfPrice;
+                }
+                return null;
             }
+            if (rawName.includes(' / ') && rawName.split(' / ').length === 2) {
+                const parts = rawName.replace(/^Pizza:\s*/i, '').replace(/^Pizza\s+/i, '').split(' / ').map(s => cleanBase(s));
+                if (parts.includes(targetNewBase) || (targetOldBase && parts.includes(targetOldBase))) {
+                    const f1 = allPizzas.find(p => cleanBase(p.name) === parts[0] || (parts[0] === targetOldBase && cleanBase(p.name) === targetNewBase));
+                    const f2 = allPizzas.find(p => cleanBase(p.name) === parts[1] || (parts[1] === targetOldBase && cleanBase(p.name) === targetNewBase));
+                    if (f1 && f2) return getTwoFlavorPizzaPrice(f1, f2);
+                }
+                return null;
+            }
+            if (rawLower === `pizza ${targetNewBase} (entera)` || (targetOldBase && rawLower === `pizza ${targetOldBase} (entera)`)) {
+                return price;
+            }
+            if (it.id === itemId || it.menuItemId === itemId) return price;
+            return null;
         }
-        return false;
+        if (it.id === itemId || it.menuItemId === itemId) return price;
+        if (it.id && String(it.id).startsWith(itemId + '_p_')) return price;
+        const itBase = cleanBase(it.baseName || it.name);
+        if (itBase && (itBase === targetNewBase || (targetOldBase && itBase === targetOldBase))) return price;
+        return null;
     };
 
     let localTablesUpdated = 0;
@@ -7425,8 +7485,9 @@ async function saveEditedMenuItem() {
         if (tOrder && Array.isArray(tOrder.items)) {
             let changed = false;
             tOrder.items.forEach(it => {
-                if (matchesEditedItem(it) && Number(it.price) !== price) {
-                    it.price = price;
+                const nextP = computeNextItemPrice(it);
+                if (nextP !== null && Number(it.price) !== nextP) {
+                    it.price = nextP;
                     changed = true;
                 }
             });
@@ -7438,8 +7499,9 @@ async function saveEditedMenuItem() {
         if (cmd.status !== 'paid' && Array.isArray(cmd.items)) {
             let changed = false;
             cmd.items.forEach(it => {
-                if (matchesEditedItem(it) && Number(it.price) !== price) {
-                    it.price = price;
+                const nextP = computeNextItemPrice(it);
+                if (nextP !== null && Number(it.price) !== nextP) {
+                    it.price = nextP;
                     changed = true;
                 }
             });
@@ -7459,7 +7521,7 @@ async function saveEditedMenuItem() {
         const res = await fetch('/api/menu/item', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: itemId, categoryId: catKey, name, price, desc, subcategory, perPerson })
+            body: JSON.stringify({ id: itemId, categoryId: catKey, name, price, halfPrice, desc, subcategory, perPerson })
         });
         if (res.ok) {
             isOnlineWithServer = true;

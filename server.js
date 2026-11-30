@@ -100,6 +100,7 @@ app.get('/api/state', async (req, res) => {
             id: i.id,
             name: i.name,
             price: Number(i.price),
+            halfPrice: (i.half_price !== null && i.half_price !== undefined && Number(i.half_price) > 0) ? Number(i.half_price) : null,
             desc: i.description || '',
             isAvailable: i.is_available !== false,
             availableDays: Array.isArray(i.available_days) ? i.available_days.map(Number) : null,
@@ -1164,28 +1165,33 @@ app.delete('/api/menu/category/:id', async (req, res) => {
 
 // 9. Productos: Agregar / Editar (y actualizar precio en cuentas activas no cobradas)
 app.post('/api/menu/item', async (req, res) => {
-  const { id, categoryId, name, price, desc, subcategory, perPerson } = req.body;
+  const { id, categoryId, name, price, halfPrice, desc, subcategory, perPerson } = req.body;
   try {
     const itemId = id || `it_${Date.now().toString().slice(-6)}`;
     const newPrice = Number(price) || 0;
+    const parsedHalfPrice = (halfPrice !== undefined && halfPrice !== null && halfPrice !== '' && Number(halfPrice) > 0)
+      ? Number(halfPrice)
+      : null;
 
     await pool.query(`ALTER TABLE pos_menu_items ADD COLUMN IF NOT EXISTS subcategory VARCHAR(80) DEFAULT '';`);
     await pool.query(`ALTER TABLE pos_menu_items ADD COLUMN IF NOT EXISTS per_person BOOLEAN DEFAULT FALSE;`);
+    await pool.query(`ALTER TABLE pos_menu_items ADD COLUMN IF NOT EXISTS half_price NUMERIC(10, 2);`);
 
-    const prevRes = await pool.query("SELECT name, price FROM pos_menu_items WHERE id = $1", [itemId]);
+    const prevRes = await pool.query("SELECT name, price, half_price FROM pos_menu_items WHERE id = $1", [itemId]);
     const oldName = prevRes.rows.length > 0 ? prevRes.rows[0].name : name;
 
     await pool.query(`
-      INSERT INTO pos_menu_items (id, category_id, name, price, description, subcategory, per_person)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      INSERT INTO pos_menu_items (id, category_id, name, price, half_price, description, subcategory, per_person)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       ON CONFLICT (id) DO UPDATE SET
         category_id = EXCLUDED.category_id,
         name = EXCLUDED.name,
         price = EXCLUDED.price,
+        half_price = EXCLUDED.half_price,
         description = EXCLUDED.description,
         subcategory = EXCLUDED.subcategory,
         per_person = EXCLUDED.per_person
-    `, [itemId, categoryId, name, newPrice, desc || '', String(subcategory || '').trim().slice(0, 80), perPerson === true]);
+    `, [itemId, categoryId, name, newPrice, parsedHalfPrice, desc || '', String(subcategory || '').trim().slice(0, 80), perPerson === true]);
 
     if (categoryId === 'pizzas') {
       try {
@@ -1210,24 +1216,76 @@ app.post('/api/menu/item', async (req, res) => {
       const targetNewBase = cleanBase(name);
       const targetOldBase = cleanBase(oldName);
       const isLibreItem = itemId === 'pz_libre' || targetNewBase === 'pizza libre';
+      const effectiveHalfPrice = parsedHalfPrice || Math.round(newPrice / 2);
 
-      const matchesEditedMenuItem = (it) => {
-        if (!it) return false;
+      // Si es pizza, cargar catálogo actualizado de pizzas para recalcular también 2 gustos (mitad y mitad)
+      let allPizzasCatalog = [];
+      if (categoryId === 'pizzas') {
+        const pzRes = await pool.query("SELECT id, name, price, half_price FROM pos_menu_items WHERE category_id = 'pizzas'");
+        allPizzasCatalog = pzRes.rows.map(r => ({
+          id: r.id,
+          name: r.name,
+          clean: cleanBase(r.name),
+          price: Number(r.price),
+          halfPrice: (r.half_price !== null && r.half_price !== undefined && Number(r.half_price) > 0) ? Number(r.half_price) : null
+        }));
+      }
+
+      const calcHalf = (p) => (p.halfPrice && p.halfPrice > 0) ? p.halfPrice : Math.round(p.price / 2);
+      const calcTwoFlavor = (p1, p2) => {
+        if ((p1.halfPrice && p1.halfPrice > 0) || (p2.halfPrice && p2.halfPrice > 0)) {
+          return calcHalf(p1) + calcHalf(p2);
+        }
+        return Math.round((p1.price + p2.price) / 2);
+      };
+
+      const computeUpdatedPriceForItem = (it) => {
+        if (!it) return null;
+        const rawName = String(it.name || '').trim();
+        const rawLower = cleanBase(rawName);
+
         if (isLibreItem) {
-          const itIsLibre = Boolean(it.isPizzaLibre || (it.id && String(it.id).startsWith('pz_libre')) || /^pizza\s+libre/i.test(String(it.name || '')));
-          return itIsLibre && Number(it.price) > 0;
+          const itIsLibre = Boolean(it.isPizzaLibre || (it.id && String(it.id).startsWith('pz_libre')) || /^pizza\s+libre/i.test(rawName));
+          return (itIsLibre && Number(it.price) > 0) ? newPrice : null;
         }
-        if (it.id === itemId || it.menuItemId === itemId) return true;
-        if (it.id && String(it.id).startsWith(itemId + '_p_')) return true;
-        const itBase = cleanBase(it.baseName || it.name);
-        if (itBase && (itBase === targetNewBase || (targetOldBase && itBase === targetOldBase))) return true;
+
         if (categoryId === 'pizzas') {
-          const rawLower = cleanBase(it.name);
-          if (rawLower === `pizza ${targetNewBase} (entera)` || (targetOldBase && rawLower === `pizza ${targetOldBase} (entera)`)) {
-            return true;
+          // 1. Media Pizza (1/2)
+          if (it.isHalfPizza || /^media\s+pizza\b/i.test(rawName)) {
+            const flavorClean = rawLower.replace(/^media\s+pizza\s+/i, '').replace(/\(1\/2\)/i, '').trim();
+            if (it.menuItemId === itemId || flavorClean === targetNewBase || (targetOldBase && flavorClean === targetOldBase)) {
+              return effectiveHalfPrice;
+            }
+            return null;
           }
+
+          // 2. Pizza 2 Gustos (Mitad y mitad)
+          if (rawName.includes(' / ') && rawName.split(' / ').length === 2) {
+            const parts = rawName.replace(/^Pizza:\s*/i, '').replace(/^Pizza\s+/i, '').split(' / ').map(s => cleanBase(s));
+            if (parts.includes(targetNewBase) || (targetOldBase && parts.includes(targetOldBase))) {
+              const p1 = allPizzasCatalog.find(p => p.clean === parts[0] || (parts[0] === targetOldBase && p.clean === targetNewBase));
+              const p2 = allPizzasCatalog.find(p => p.clean === parts[1] || (parts[1] === targetOldBase && p.clean === targetNewBase));
+              if (p1 && p2) return calcTwoFlavor(p1, p2);
+            }
+            return null;
+          }
+
+          // 3. Pizza Entera tradicional
+          if (rawLower === `pizza ${targetNewBase} (entera)` || (targetOldBase && rawLower === `pizza ${targetOldBase} (entera)`)) {
+            return newPrice;
+          }
+          if (it.id === itemId || it.menuItemId === itemId) {
+            return newPrice;
+          }
+          return null;
         }
-        return false;
+
+        // Productos normales / por persona
+        if (it.id === itemId || it.menuItemId === itemId) return newPrice;
+        if (it.id && String(it.id).startsWith(itemId + '_p_')) return newPrice;
+        const itBase = cleanBase(it.baseName || it.name);
+        if (itBase && (itBase === targetNewBase || (targetOldBase && itBase === targetOldBase))) return newPrice;
+        return null;
       };
 
       // 1. Actualizar en pos_table_orders (mesas abiertas)
@@ -1236,15 +1294,15 @@ app.post('/api/menu/item', async (req, res) => {
         const items = Array.isArray(row.items) ? row.items : [];
         let changed = false;
         const updatedItems = items.map(it => {
-          if (matchesEditedMenuItem(it) && Number(it.price) !== newPrice) {
+          const nextP = computeUpdatedPriceForItem(it);
+          if (nextP !== null && Number(it.price) !== nextP) {
             changed = true;
-            return { ...it, price: newPrice };
+            return { ...it, price: nextP };
           }
           return it;
         });
 
         if (changed) {
-          // Consolidar filas que ahora compartan mismo nombre y precio
           const mergedMap = new Map();
           updatedItems.forEach(it => {
             const cleanName = String(it.name || '').replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1278,9 +1336,10 @@ app.post('/api/menu/item', async (req, res) => {
         const items = Array.isArray(row.items) ? row.items : [];
         let changed = false;
         const updatedItems = items.map(it => {
-          if (matchesEditedMenuItem(it) && Number(it.price) !== newPrice) {
+          const nextP = computeUpdatedPriceForItem(it);
+          if (nextP !== null && Number(it.price) !== nextP) {
             changed = true;
-            return { ...it, price: newPrice };
+            return { ...it, price: nextP };
           }
           return it;
         });
