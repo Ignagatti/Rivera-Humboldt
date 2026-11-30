@@ -1567,14 +1567,24 @@ app.post('/api/night-report/:id/restore', async (req, res) => {
     const details = report.details || {};
     const payments = Array.isArray(details.payments) ? details.payments : [];
 
+    if (payments.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        error: 'Este cierre antiguo no tiene el detalle de cobros archivado y no puede reabrirse.'
+      });
+    }
+
     let restoredCount = 0;
+    let restoredTipsSum = 0;
     for (const p of payments) {
       if (!p || !p.id) continue;
       const chk = await client.query("SELECT id FROM pos_payment_history WHERE id = $1", [p.id]);
       if (chk.rows.length === 0) {
+        const pTip = Number(p.tip) || 0;
         await client.query(`
           INSERT INTO pos_payment_history (id, table_name, waiter, time, method, total, paid_with, tip, items_summary, items, waiter_tips, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, CURRENT_TIMESTAMP)
         `, [
           p.id,
           p.table || p.table_name || 'Mesa',
@@ -1583,21 +1593,26 @@ app.post('/api/night-report/:id/restore', async (req, res) => {
           p.method || 'Efectivo',
           Number(p.total) || 0,
           Number(p.paidWith || p.paid_with) || Number(p.total) || 0,
-          Number(p.tip) || 0,
+          pTip,
           p.itemsSummary || p.items_summary || '',
           p.items ? JSON.stringify(p.items) : '[]',
           p.waiterTips ? JSON.stringify(p.waiterTips) : null
         ]);
         restoredCount++;
+        restoredTipsSum += pTip;
       }
     }
 
-    if (Number(report.tips_pool) > 0) {
+    const tipsToAdd = restoredCount > 0 ? (restoredTipsSum || Number(report.tips_pool) || 0) : 0;
+    if (tipsToAdd > 0) {
+      const tipsRes = await client.query("SELECT value FROM pos_config WHERE key = 'general_tips_pool'");
+      const currentTips = tipsRes.rows.length > 0 ? Number(tipsRes.rows[0].value) || 0 : 0;
+      const newTipsPool = currentTips + tipsToAdd;
       await client.query(`
         INSERT INTO pos_config (key, value)
         VALUES ('general_tips_pool', $1::jsonb)
-        ON CONFLICT (key) DO UPDATE SET value = (COALESCE(pos_config.value::numeric, 0) + $1::numeric)::text::jsonb
-      `, [Number(report.tips_pool)]);
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+      `, [JSON.stringify(newTipsPool)]);
     }
 
     await client.query('COMMIT');

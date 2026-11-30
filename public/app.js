@@ -8587,28 +8587,7 @@ function renderNightReportView() {
         }).join('');
     }
 
-function formatSavedNightDate(report) {
-    if (!report) return '';
-    let raw = String(report.dateStr || '').trim();
-    // Si contiene la fecha real (DD/MM/AAAA) la devolvemos tal cual
-    if (/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(raw)) {
-        return raw;
-    }
-    // Si viene con el formato viejo "Hoy • HH:MM hs", intentar recuperar la fecha exacta desde createdAt
-    if (report.createdAt) {
-        try {
-            const d = new Date(report.createdAt);
-            if (!isNaN(d.getTime())) {
-                const datePart = d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-                const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                return `${datePart} • ${timePart} hs`;
-            }
-        } catch (_) {}
-    }
-    return raw;
-}
-
-// 4. Historial de Cierres Nocturnos Guardados
+    // 4. Historial de Cierres Nocturnos Guardados
     const archiveList = document.getElementById('saved-nights-archive-list');
     if (savedNightReports.length === 0) {
         archiveList.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">Aún no se han archivado cierres nocturnos.</p>`;
@@ -8654,6 +8633,27 @@ function formatSavedNightDate(report) {
             </div>
         `).join('');
     }
+}
+
+function formatSavedNightDate(report) {
+    if (!report) return '';
+    let raw = String(report.dateStr || '').trim();
+    // Si contiene la fecha real (DD/MM/AAAA) la devolvemos tal cual
+    if (/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(raw)) {
+        return raw;
+    }
+    // Si viene con el formato viejo "Hoy • HH:MM hs", intentar recuperar la fecha exacta desde createdAt
+    if (report.createdAt) {
+        try {
+            const d = new Date(report.createdAt);
+            if (!isNaN(d.getTime())) {
+                const datePart = d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                return `${datePart} • ${timePart} hs`;
+            }
+        } catch (_) {}
+    }
+    return raw;
 }
 
 function downloadNightReportPDF() {
@@ -9128,7 +9128,34 @@ function openSavedNightDetailModal(reportId) {
         `;
     }
 
-    if (ranking.length === 0 && categories.length === 0) {
+    // Detalle de Mesas Cobradas
+    if (payments.length > 0) {
+        html += `
+            <div class="space-y-1.5">
+                <div class="text-xs font-bold text-slate-800 border-b border-slate-200 pb-1 flex items-center gap-1.5">
+                    <i class="fa-solid fa-receipt text-emerald-600"></i>
+                    <span>Mesas Cobradas (${payments.length})</span>
+                </div>
+                <div class="space-y-1 max-h-44 overflow-y-auto pr-1">
+                    ${payments.map(p => `
+                        <div class="flex items-center justify-between py-1.5 px-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] gap-2">
+                            <div class="min-w-0">
+                                <strong class="text-slate-900">${escapeHtmlSafe(p.table || p.table_name || 'Mesa')}</strong>
+                                <span class="text-slate-400 ml-1">${escapeHtmlSafe(p.time || '')} • ${escapeHtmlSafe(p.method || '')} • ${escapeHtmlSafe(p.waiter || '')}</span>
+                                ${p.itemsSummary ? `<p class="text-[10px] text-slate-500 truncate">${escapeHtmlSafe(p.itemsSummary)}</p>` : ''}
+                            </div>
+                            <div class="text-right shrink-0">
+                                <strong class="text-slate-900 block">$${Number(p.total || 0).toLocaleString('es-AR')}</strong>
+                                ${Number(p.tip || 0) > 0 ? `<span class="text-[10px] text-emerald-700 font-semibold">Prop: $${Number(p.tip).toLocaleString('es-AR')}</span>` : ''}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    if (ranking.length === 0 && categories.length === 0 && payments.length === 0) {
         html += `
             <div class="text-center py-6 text-slate-400 space-y-1">
                 <i class="fa-solid fa-box-open text-2xl text-slate-300"></i>
