@@ -918,6 +918,18 @@ function updateHeaderIndicators() {
         if (tipsElem) tipsElem.innerText = `Mi Propina: $${own.tips.toLocaleString()} • ${own.tablesClosed} mesa${own.tablesClosed === 1 ? '' : 's'}`;
         if (paymentsCountElem) paymentsCountElem.innerText = own.tablesClosed;
     }
+
+    // Actualizar contador de pedidos Para Llevar activos
+    const takeawayBadge = document.getElementById('admin-takeaway-badge');
+    if (takeawayBadge && typeof getActiveTakeawayTables === 'function') {
+        const activeTakeaways = getActiveTakeawayTables();
+        if (activeTakeaways.length > 0) {
+            takeawayBadge.innerText = activeTakeaways.length;
+            takeawayBadge.classList.remove('hidden');
+        } else {
+            takeawayBadge.classList.add('hidden');
+        }
+    }
 }
 
 // ================= NOTIFICACIONES DE COCINA PARA MOZOS =================
@@ -1400,6 +1412,7 @@ function selectTable(tableName) {
     const tableOrder = ordersByTable[tableName] || { items: [], note: "" };
     document.getElementById('order-note').value = tableOrder.note || "";
 
+    document.getElementById('admin-workspace').classList.add('hidden');
     document.getElementById('waiter-tables-view').classList.add('hidden');
     document.getElementById('waiter-order-view').classList.remove('hidden');
     setMobileDrawerState(false);
@@ -3913,6 +3926,18 @@ async function confirmPaymentAndFinish() {
     }
 
     refreshActiveViews();
+
+    // Si era un pedido temporal "Para Llevar - ..." ya cobrado y entregado, limpiar la mesa temporal para no ensuciar el salón
+    if (isTakeawayTableName(closedTable) && closedTable.trim().toLowerCase() !== 'para llevar') {
+        availableTables = availableTables.filter(t => t !== closedTable);
+        delete ordersByTable[closedTable];
+        fetch(`/api/tables/${encodeURIComponent(closedTable)}`, { method: 'DELETE' }).catch(() => {});
+        renderTablesGrid();
+        updateHeaderIndicators();
+    }
+    if (document.getElementById('takeaway-modal') && !document.getElementById('takeaway-modal').classList.contains('hidden')) {
+        renderTakeawayOrdersList();
+    }
 
     if (alreadyPaidConflict) return;
 
@@ -9462,4 +9487,212 @@ async function deleteTablePrompt(tableName) {
             }
         }
     );
+}
+
+// ================= MÓDULO DEDICADO: PEDIDOS PARA LLEVAR =================
+
+function isTakeawayTableName(name) {
+    return /^para\s+llevar\b/i.test(String(name || '').trim());
+}
+
+function getActiveTakeawayTables() {
+    const namesSet = new Set();
+    (availableTables || []).forEach(t => {
+        if (isTakeawayTableName(t)) namesSet.add(t);
+    });
+    Object.keys(ordersByTable || {}).forEach(t => {
+        if (isTakeawayTableName(t)) namesSet.add(t);
+    });
+    (kitchenOrders || []).forEach(k => {
+        if (k.status !== 'paid' && isTakeawayTableName(k.table)) {
+            namesSet.add(k.table);
+        }
+    });
+
+    const activeList = [];
+    namesSet.forEach(tName => {
+        const consolidated = getTableConsolidatedOrder(tName);
+        const hasItems = consolidated && Array.isArray(consolidated.items) && consolidated.items.length > 0;
+        const activeCmd = kitchenOrders.find(o => o.table === tName && o.status !== 'paid');
+        if (hasItems || activeCmd) {
+            activeList.push({
+                tableName: tName,
+                consolidated,
+                activeCmd
+            });
+        }
+    });
+
+    return activeList;
+}
+
+function openTakeawayModal() {
+    const input = document.getElementById('new-takeaway-client-name');
+    if (input) input.value = '';
+    renderTakeawayOrdersList();
+    const modal = document.getElementById('takeaway-modal');
+    if (modal) modal.classList.remove('hidden');
+}
+
+function closeTakeawayModal() {
+    const modal = document.getElementById('takeaway-modal');
+    if (modal) modal.classList.add('hidden');
+}
+
+function renderTakeawayOrdersList() {
+    const container = document.getElementById('takeaway-active-list');
+    const badge = document.getElementById('takeaway-active-count-badge');
+    if (!container) return;
+
+    const activeList = getActiveTakeawayTables();
+    if (badge) {
+        badge.innerText = `${activeList.length} activo${activeList.length === 1 ? '' : 's'}`;
+    }
+
+    if (activeList.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-8 bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-slate-400 space-y-1.5">
+                <i class="fa-solid fa-bag-shopping text-2xl text-slate-300"></i>
+                <p class="text-xs font-medium text-slate-500">No hay pedidos Para Llevar pendientes.</p>
+                <p class="text-[11px] text-slate-400">Escribí un nombre arriba y tocá <strong>"Tomar Pedido"</strong> para empezar.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = activeList.map(({ tableName, consolidated, activeCmd }) => {
+        const items = consolidated.items || [];
+        const total = consolidated.total || 0;
+        const itemsSummary = items.map(i => `${i.qty}x ${stripBracketNotes(i.name)}`).join(', ');
+        const safeName = tableName.replace(/'/g, "\\'");
+
+        let statusBadge = `<span class="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full">Sin enviar a cocina</span>`;
+        if (activeCmd) {
+            if (activeCmd.status === 'ready') {
+                statusBadge = `<span class="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full animate-pulse">¡Listo para retirar!</span>`;
+            } else if (activeCmd.status === 'delivered') {
+                statusBadge = `<span class="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded-full">Preparado • Falta cobrar</span>`;
+            } else {
+                statusBadge = `<span class="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full">En Cocina (${activeCmd.time} hs)</span>`;
+            }
+        }
+
+        return `
+            <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center flex-wrap gap-1.5">
+                            <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHtmlSafe(tableName)}</h4>
+                            ${statusBadge}
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-1 break-words">${escapeHtmlSafe(itemsSummary || 'Sin productos')}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <span class="text-[10px] text-slate-400 block">Total</span>
+                        <strong class="text-base font-black text-slate-900">$${total.toLocaleString('es-AR')}</strong>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
+                    <button type="button" onclick="openTakeawayOrderInMenu('${safeName}')"
+                        class="py-1.5 px-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563eb] border border-blue-200 text-[11px] font-bold flex items-center justify-center space-x-1 transition-all cursor-pointer active:scale-95"
+                        title="Agregar más productos o editar este pedido">
+                        <i class="fa-solid fa-plus text-[10px]"></i>
+                        <span>Agregar</span>
+                    </button>
+                    <button type="button" onclick="printTakeawayKitchenTicket('${safeName}')"
+                        class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center justify-center space-x-1 transition-all cursor-pointer active:scale-95"
+                        title="Imprimir Ticket de Comanda para cocina">
+                        <i class="fa-solid fa-print text-[10px]"></i>
+                        <span>Comanda</span>
+                    </button>
+                    <button type="button" onclick="openTableBillTicketPrint('${safeName}')"
+                        class="py-1.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold flex items-center justify-center space-x-1 transition-all cursor-pointer active:scale-95"
+                        title="Imprimir Ticket de Venta para el cliente">
+                        <i class="fa-solid fa-receipt text-[10px]"></i>
+                        <span>Ticket Venta</span>
+                    </button>
+                    <button type="button" onclick="deliverAndPayTakeaway('${safeName}')"
+                        class="py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center space-x-1 transition-all shadow-sm cursor-pointer active:scale-95"
+                        title="Marcar entregado, cobrar y sumar al total del turno">
+                        <i class="fa-solid fa-check-double text-[10px]"></i>
+                        <span>Entregado</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function createAndOpenTakeawayOrder() {
+    const input = document.getElementById('new-takeaway-client-name');
+    const rawClient = input ? input.value.trim() : '';
+
+    let targetName = '';
+    if (rawClient) {
+        const base = `Para Llevar - ${rawClient}`;
+        targetName = base;
+        let suffix = 2;
+        while (
+            availableTables.includes(targetName) &&
+            (getTableConsolidatedOrder(targetName).items.length > 0 || kitchenOrders.some(o => o.table === targetName && o.status !== 'paid'))
+        ) {
+            targetName = `${base} (${suffix})`;
+            suffix++;
+        }
+    } else {
+        // Buscar el primer número libre: Para Llevar #1, #2, ...
+        let num = 1;
+        while (true) {
+            const candidate = `Para Llevar #${num}`;
+            const isBusy = availableTables.includes(candidate) && (
+                (ordersByTable[candidate] && ordersByTable[candidate].items && ordersByTable[candidate].items.length > 0) ||
+                kitchenOrders.some(o => o.table === candidate && o.status !== 'paid')
+            );
+            if (!isBusy) {
+                targetName = candidate;
+                break;
+            }
+            num++;
+        }
+    }
+
+    if (!availableTables.includes(targetName)) {
+        availableTables = sortTablesNaturally([...availableTables, targetName]);
+        ordersByTable[targetName] = { items: [], note: '' };
+        try {
+            await fetch('/api/tables/add', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tableName: targetName })
+            });
+        } catch (e) {
+            console.warn('Error registrando pedido para llevar:', e);
+        }
+    } else if (!ordersByTable[targetName]) {
+        ordersByTable[targetName] = { items: [], note: '' };
+    }
+
+    closeTakeawayModal();
+    selectTable(targetName);
+    showToast(`Cargando pedido: ${targetName}`, 'info');
+}
+
+function openTakeawayOrderInMenu(tableName) {
+    closeTakeawayModal();
+    selectTable(tableName);
+}
+
+function printTakeawayKitchenTicket(tableName) {
+    const activeCmd = kitchenOrders.find(o => o.table === tableName && o.status !== 'paid');
+    if (!activeCmd) {
+        showToast(`Primero enviá "${tableName}" a cocina para imprimir su comanda`, 'warning');
+        return;
+    }
+    openKitchenTicketPrint(activeCmd.id);
+}
+
+function deliverAndPayTakeaway(tableName) {
+    closeTakeawayModal();
+    openPaymentByTable(tableName);
 }

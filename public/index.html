@@ -567,11 +567,21 @@
                         </div>
                     </div>
 
-                    <button onclick="switchToWaiterTables()"
-                        class="bg-blue-50 hover:bg-blue-100 text-[#2563eb] text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-blue-200 transition-all flex items-center space-x-1.5 font-bold shrink-0 shadow-sm active:scale-95">
-                        <i class="fa-solid fa-table-cells-large"></i>
-                        <span>Ver Salón</span>
-                    </button>
+                    <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+                        <button onclick="openTakeawayModal()"
+                            class="bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-amber-300 transition-all flex items-center space-x-1.5 font-bold shrink-0 shadow-sm active:scale-95 cursor-pointer"
+                            title="Gestionar y tomar pedidos Para Llevar">
+                            <i class="fa-solid fa-bag-shopping text-amber-600"></i>
+                            <span>Para Llevar</span>
+                            <span id="admin-takeaway-badge"
+                                class="hidden bg-amber-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-extrabold">0</span>
+                        </button>
+                        <button onclick="switchToWaiterTables()"
+                            class="bg-blue-50 hover:bg-blue-100 text-[#2563eb] text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-blue-200 transition-all flex items-center space-x-1.5 font-bold shrink-0 shadow-sm active:scale-95 cursor-pointer">
+                            <i class="fa-solid fa-table-cells-large"></i>
+                            <span>Ver Salón</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Fila 2: 4 Pestañas Horizontales Deslizables (Segmented / Swipeable Tabs) -->
@@ -2529,6 +2539,58 @@
                     <i class="fa-solid fa-trash-can"></i>
                     <span id="delete-qty-confirm-label">Borrar</span>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODAL: PEDIDOS PARA LLEVAR ================= -->
+    <div id="takeaway-modal"
+        class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div
+            class="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl flex flex-col max-h-[90vh] space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-100 pb-3 shrink-0">
+                <div class="flex items-center space-x-2.5">
+                    <div
+                        class="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200 text-base">
+                        <i class="fa-solid fa-bag-shopping"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-base text-slate-900">Pedidos Para Llevar</h3>
+                        <p class="text-[11px] text-slate-500 font-medium">Tomá pedidos, imprimí comanda o venta y cobrá al entregar</p>
+                    </div>
+                </div>
+                <button onclick="closeTakeawayModal()"
+                    class="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Crear Nuevo Pedido Para Llevar -->
+            <div class="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2.5 shrink-0">
+                <label class="text-xs font-bold text-amber-950 block">Nuevo Pedido Para Llevar</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="new-takeaway-client-name"
+                        onkeydown="if(event.key==='Enter') createAndOpenTakeawayOrder()"
+                        placeholder="Nombre del cliente (opcional, ej: Juan)"
+                        class="flex-1 bg-white border border-amber-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500">
+                    <button type="button" onclick="createAndOpenTakeawayOrder()"
+                        class="bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold px-4 py-2 rounded-xl text-xs transition-all shadow-sm flex items-center justify-center space-x-1.5 shrink-0 cursor-pointer">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>Tomar Pedido</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Lista de Pedidos Para Llevar Activos -->
+            <div class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-700">Pedidos Activos (Pendientes de Entrega / Cobro)</span>
+                    <span id="takeaway-active-count-badge"
+                        class="bg-amber-100 text-amber-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">0 activos</span>
+                </div>
+                <div id="takeaway-active-list" class="space-y-2.5">
+                    <!-- Tarjetas de pedidos para llevar -->
+                </div>
             </div>
         </div>
     </div>
