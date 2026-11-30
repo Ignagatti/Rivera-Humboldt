@@ -2689,11 +2689,12 @@ function renderMenuGrid() {
 
     const currentItems = (ordersByTable[currentTable] && ordersByTable[currentTable].items) || [];
 
-    // Barra de Modos de Pizza (1 Gusto, 2 Gustos, 3 Gustos) situada FUERA de menu-grid
+    // Barra de Modos de Pizza (Media, Entera, Media y Media) situada FUERA de menu-grid
     const modesBar = document.getElementById('pizza-modes-bar');
     if (modesBar) {
         if (isPizzasView) {
             modesBar.classList.remove('hidden');
+            if (pizzaSelectionMode === 3) pizzaSelectionMode = 1;
             let statusBarHtml = '';
             if (pizzaSelectionMode === 0.5) {
                 statusBarHtml = `
@@ -2705,35 +2706,13 @@ function renderMenuGrid() {
                 if (selectedPizzaFlavors.length === 0) {
                     statusBarHtml = `
                         <div class="mt-2 py-1.5 px-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between">
-                            <span>Modo 2 Gustos: selecciona el <strong>primer gusto</strong>...</span>
+                            <span>Modo <strong>Media y Media</strong>: seleccioná el <strong>primer gusto</strong>...</span>
                         </div>
                     `;
                 } else if (selectedPizzaFlavors.length === 1) {
                     statusBarHtml = `
                         <div class="mt-2 py-1.5 px-3 bg-blue-100 border border-blue-300 rounded-xl text-xs text-blue-950 flex items-center justify-between font-medium">
-                            <span>Gusto 1: <strong>${selectedPizzaFlavors[0].name}</strong>. Marca el segundo gusto.</span>
-                            <button type="button" onclick="cancelPizzaSelection()" class="text-rose-600 text-xs font-bold hover:underline cursor-pointer">Cancelar</button>
-                        </div>
-                    `;
-                }
-            } else if (pizzaSelectionMode === 3) {
-                if (selectedPizzaFlavors.length === 0) {
-                    statusBarHtml = `
-                        <div class="mt-2 py-1.5 px-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-center justify-between">
-                            <span>Modo 3 Gustos ($20.000 fijo): selecciona el <strong>primer gusto</strong>...</span>
-                        </div>
-                    `;
-                } else if (selectedPizzaFlavors.length === 1) {
-                    statusBarHtml = `
-                        <div class="mt-2 py-1.5 px-3 bg-indigo-100 border border-indigo-300 rounded-xl text-xs text-indigo-950 flex items-center justify-between font-medium">
-                            <span>Gusto 1: <strong>${selectedPizzaFlavors[0].name}</strong>. Marca el segundo gusto...</span>
-                            <button type="button" onclick="cancelPizzaSelection()" class="text-rose-600 text-xs font-bold hover:underline cursor-pointer">Cancelar</button>
-                        </div>
-                    `;
-                } else if (selectedPizzaFlavors.length === 2) {
-                    statusBarHtml = `
-                        <div class="mt-2 py-1.5 px-3 bg-indigo-100 border border-indigo-300 rounded-xl text-xs text-indigo-950 flex items-center justify-between font-medium">
-                            <span>${selectedPizzaFlavors[0].name} / ${selectedPizzaFlavors[1].name}. Marca el 3er gusto para agregar ($20.000).</span>
+                            <span>Mitad 1: <strong>${selectedPizzaFlavors[0].name}</strong>. Marcá el segundo gusto.</span>
                             <button type="button" onclick="cancelPizzaSelection()" class="text-rose-600 text-xs font-bold hover:underline cursor-pointer">Cancelar</button>
                         </div>
                     `;
@@ -2742,26 +2721,21 @@ function renderMenuGrid() {
 
             modesBar.innerHTML = `
                 <div class="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <div class="grid grid-cols-3 gap-1.5">
                         <button type="button" onclick="setPizzaSelectionMode(0.5)"
                             class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 0.5 ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
-                            <span>1/2 Pizza</span>
-                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 0.5 ? 'text-emerald-100' : 'text-slate-400'}">Media (50%)</span>
+                            <span>Media</span>
+                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 0.5 ? 'text-emerald-100' : 'text-slate-400'}">1/2 Pizza</span>
                         </button>
                         <button type="button" onclick="setPizzaSelectionMode(1)"
                             class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 1 ? 'bg-[#2563eb] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
-                            <span>1 Gusto</span>
-                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 1 ? 'text-blue-100' : 'text-slate-400'}">Entera</span>
+                            <span>Entera</span>
+                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 1 ? 'text-blue-100' : 'text-slate-400'}">1 Gusto</span>
                         </button>
                         <button type="button" onclick="setPizzaSelectionMode(2)"
                             class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 2 ? 'bg-[#2563eb] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
-                            <span>2 Gustos</span>
-                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 2 ? 'text-blue-100' : 'text-slate-400'}">Mitad y mitad</span>
-                        </button>
-                        <button type="button" onclick="setPizzaSelectionMode(3)"
-                            class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 3 ? 'bg-[#2563eb] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
-                            <span>3 Gustos</span>
-                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 3 ? 'text-blue-100' : 'text-slate-400'}">$20.000 fijo</span>
+                            <span>Media y Media</span>
+                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 2 ? 'text-blue-100' : 'text-slate-400'}">2 Gustos</span>
                         </button>
                     </div>
                     ${statusBarHtml}

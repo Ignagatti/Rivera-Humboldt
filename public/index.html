@@ -1593,24 +1593,19 @@
                 </button>
             </div>
 
-            <!-- Paso 1: Elegir cuántos gustos (1, 2 o 3) -->
+            <!-- Paso 1: Elegir cuántos gustos (Entera o Media y Media) -->
             <div>
                 <label class="text-xs font-bold text-slate-700 block mb-2">1. Seleccionar Variedad de Gustos</label>
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-2 gap-2">
                     <button type="button" id="btn-pizza-gustos-1" onclick="setPizzaFlavorsCount(1)"
                         class="py-2.5 px-2 rounded-2xl border-2 border-[#2563eb] bg-blue-50/80 text-[#2563eb] font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all shadow-sm">
-                        <span class="text-base font-black">1 Gusto</span>
-                        <span class="text-[10px] text-blue-600 font-medium">Entera (100%)</span>
+                        <span class="text-base font-black">Entera</span>
+                        <span class="text-[10px] text-blue-600 font-medium">1 Gusto</span>
                     </button>
                     <button type="button" id="btn-pizza-gustos-2" onclick="setPizzaFlavorsCount(2)"
                         class="py-2.5 px-2 rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all">
-                        <span class="text-base font-black">2 Gustos</span>
-                        <span class="text-[10px] text-slate-400 font-medium">1/2 y 1/2</span>
-                    </button>
-                    <button type="button" id="btn-pizza-gustos-3" onclick="setPizzaFlavorsCount(3)"
-                        class="py-2.5 px-2 rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all">
-                        <span class="text-base font-black">3 Gustos</span>
-                        <span class="text-[10px] text-slate-400 font-medium">1/3 c/u</span>
+                        <span class="text-base font-black">Media y Media</span>
+                        <span class="text-[10px] text-slate-400 font-medium">2 Gustos</span>
                     </button>
                 </div>
             </div>
