@@ -8932,13 +8932,26 @@ async function confirmNightClosure() {
     const waiterStats = computeWaiterReportStats();
     const waiterBreakdown = Object.keys(waiterStats).map(w => ({ name: w, ...waiterStats[w] }));
 
+    const openTablesSnapshot = Object.keys(ordersByTable || {})
+        .filter(t => ordersByTable[t] && Array.isArray(ordersByTable[t].items) && ordersByTable[t].items.length > 0)
+        .map(t => ({
+            tableName: t,
+            items: ordersByTable[t].items.map(i => ({ ...i })),
+            note: ordersByTable[t].note || ''
+        }));
+    const activeKitchenSnapshot = (kitchenOrders || [])
+        .filter(o => o.status !== 'paid')
+        .map(o => ({ ...o, items: Array.isArray(o.items) ? o.items.map(i => ({ ...i })) : [] }));
+
     const closureDetails = {
         savedAt: now.toISOString(),
         categories: catSales.list,
         ranking: ranking,
         waiterBreakdown: waiterBreakdown,
         payments: paymentHistory,
-        pizzaStats: pizzaStats
+        pizzaStats: pizzaStats,
+        openTables: openTablesSnapshot,
+        activeKitchenOrders: activeKitchenSnapshot
     };
 
     const newReport = {
@@ -9242,9 +9255,29 @@ function restoreArchivedNightPrompt(reportId) {
     const report = savedNightReports.find(r => r.id === reportId);
     if (!report) return;
 
+    // Verificar que el turno actual esté completamente vacío (sin mesas abiertas, comandas activas ni cobros)
+    const openTablesCount = Object.values(ordersByTable || {}).filter(t => t && Array.isArray(t.items) && t.items.length > 0).length;
+    const activeKitchenCount = (kitchenOrders || []).filter(o => o.status !== 'paid').length;
+    const activePaymentsCount = (paymentHistory || []).length;
+
+    if (openTablesCount > 0 || activeKitchenCount > 0 || activePaymentsCount > 0) {
+        const parts = [];
+        if (openTablesCount > 0 || activeKitchenCount > 0) parts.push(`${Math.max(openTablesCount, activeKitchenCount)} mesa(s) abierta(s)`);
+        if (activePaymentsCount > 0) parts.push(`${activePaymentsCount} cobro(s) registrados`);
+        showModal(
+            'No se puede reabrir el turno',
+            `Ya hay un turno activo en curso (${parts.join(' y ')}). Para restablecer un cierre anterior, el salón y la caja del turno actual deben estar completamente vacíos.`
+        );
+        return;
+    }
+
+    const details = report.details || {};
+    const openSavedCount = Array.isArray(details.openTables) ? details.openTables.length : 0;
+    const openMsg = openSavedCount > 0 ? ` También se volverán a ocupar ${openSavedCount} mesa(s) que habían quedado abiertas sin cobrar.` : '';
+
     showConfirmModal(
         '¿Reabrir este Turno?',
-        `¿Deseas restaurar los cobros del cierre "${report.id}" (${formatSavedNightDate(report)}) al panel activo de ventas? Esto volverá a sumar sus mesas y propinas al turno actual.`,
+        `¿Deseas restaurar el cierre "${report.id}" (${formatSavedNightDate(report)}) al panel activo? Volverán sus cobros y propinas.${openMsg}`,
         async () => {
             try {
                 const res = await fetch(`/api/night-report/${report.id}/restore`, {
@@ -9253,12 +9286,13 @@ function restoreArchivedNightPrompt(reportId) {
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    showToast(`Turno ${report.id} restaurado (${data.restoredCount} cobro(s) recuperados)`, 'success');
+                    const mesasText = data.restoredOpenTablesCount > 0 ? ` y ${data.restoredOpenTablesCount} mesa(s) abiertas` : '';
+                    showToast(`Turno ${report.id} restaurado (${data.restoredCount} cobro(s)${mesasText})`, 'success');
                     await fetchServerState(true);
                     refreshActiveViews();
                     closeSavedNightDetailModal();
                 } else {
-                    showToast(data.error || 'No se pudo restaurar el turno', 'error');
+                    showModal('No se pudo reabrir el turno', data.error || 'No se pudo restaurar el turno.');
                 }
             } catch (err) {
                 console.error('Error restaurando turno:', err);

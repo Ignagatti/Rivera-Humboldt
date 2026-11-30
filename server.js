@@ -1516,10 +1516,40 @@ app.post('/api/night-report/close', async (req, res) => {
 
     await client.query(`ALTER TABLE pos_night_reports ADD COLUMN IF NOT EXISTS details JSONB DEFAULT NULL;`);
 
+    // Capturar snapshot exacto desde la DB de las mesas abiertas y comandas activas sin cobrar antes de limpiar
+    const openTablesRes = await client.query(`
+      SELECT table_name, items, note
+      FROM pos_table_orders
+      WHERE items IS NOT NULL AND jsonb_typeof(items) = 'array' AND jsonb_array_length(items) > 0
+    `);
+    const activeCmdsRes = await client.query(`
+      SELECT id, table_name, waiter_name, time, status, printed, items, total, note
+      FROM pos_kitchen_orders
+      WHERE status != 'paid'
+    `);
+
+    const finalDetails = (details && typeof details === 'object') ? { ...details } : {};
+    finalDetails.openTables = openTablesRes.rows.map(r => ({
+      tableName: r.table_name,
+      items: r.items || [],
+      note: r.note || ''
+    }));
+    finalDetails.activeKitchenOrders = activeCmdsRes.rows.map(r => ({
+      id: r.id,
+      table: r.table_name,
+      waiterName: r.waiter_name,
+      time: r.time,
+      status: r.status,
+      printed: Boolean(r.printed),
+      items: r.items || [],
+      total: Number(r.total) || 0,
+      note: r.note || ''
+    }));
+
     await client.query(`
       INSERT INTO pos_night_reports (id, date_str, total_sales, cash_sales, transfer_sales, tips_pool, orders_count, note, details)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-    `, [reportId, dateStr, totalSales, cashSales, transferSales, tipsPool, ordersCount, note || '', details ? JSON.stringify(details) : null]);
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+    `, [reportId, dateStr, totalSales, cashSales, transferSales, tipsPool, ordersCount, note || '', JSON.stringify(finalDetails)]);
 
     if (resetShift) {
       // Reiniciar caja de propinas a 0
@@ -1550,12 +1580,39 @@ app.post('/api/night-report/close', async (req, res) => {
   }
 });
 
-// 14.b Restaurar Cierre de Noche (Reabrir turno archivado)
+// 14.b Restaurar Cierre de Noche (Reabrir turno archivado — requiere turno actual 100% vacío)
 app.post('/api/night-report/:id/restore', async (req, res) => {
   const { id } = req.params;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    // 1. Verificar que el turno actual esté 100% vacío (sin mesas abiertas, sin comandas activas y sin cobros)
+    const activeTablesCheck = await client.query(`
+      SELECT COUNT(*) AS cnt FROM pos_table_orders
+      WHERE items IS NOT NULL AND jsonb_typeof(items) = 'array' AND jsonb_array_length(items) > 0
+    `);
+    const activeCmdsCheck = await client.query(`
+      SELECT COUNT(*) AS cnt FROM pos_kitchen_orders WHERE status != 'paid'
+    `);
+    const activePaymentsCheck = await client.query(`
+      SELECT COUNT(*) AS cnt FROM pos_payment_history
+    `);
+
+    const openTablesNow = Number(activeTablesCheck.rows[0].cnt) || 0;
+    const openCmdsNow = Number(activeCmdsCheck.rows[0].cnt) || 0;
+    const paymentsNow = Number(activePaymentsCheck.rows[0].cnt) || 0;
+
+    if (openTablesNow > 0 || openCmdsNow > 0 || paymentsNow > 0) {
+      await client.query('ROLLBACK');
+      const reasons = [];
+      if (openTablesNow > 0 || openCmdsNow > 0) reasons.push(`${Math.max(openTablesNow, openCmdsNow)} mesa(s) abierta(s)`);
+      if (paymentsNow > 0) reasons.push(`${paymentsNow} cobro(s) en curso`);
+      return res.status(409).json({
+        success: false,
+        error: `No podés reabrir este cierre porque hay un turno activo (${reasons.join(' y ')}). Debe estar todo vacío para restablecer un turno anterior.`
+      });
+    }
 
     const repRes = await client.query("SELECT * FROM pos_night_reports WHERE id = $1 FOR UPDATE", [id]);
     if (repRes.rows.length === 0) {
@@ -1566,15 +1623,18 @@ app.post('/api/night-report/:id/restore', async (req, res) => {
     const report = repRes.rows[0];
     const details = report.details || {};
     const payments = Array.isArray(details.payments) ? details.payments : [];
+    const openTables = Array.isArray(details.openTables) ? details.openTables : [];
+    const activeKitchenOrders = Array.isArray(details.activeKitchenOrders) ? details.activeKitchenOrders : [];
 
-    if (payments.length === 0) {
+    if (payments.length === 0 && openTables.length === 0 && activeKitchenOrders.length === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,
-        error: 'Este cierre antiguo no tiene el detalle de cobros archivado y no puede reabrirse.'
+        error: 'Este cierre antiguo no tiene el detalle de cobros ni mesas archivado y no puede reabrirse.'
       });
     }
 
+    // 2. Restaurar cobros cerrados
     let restoredCount = 0;
     let restoredTipsSum = 0;
     for (const p of payments) {
@@ -1603,6 +1663,41 @@ app.post('/api/night-report/:id/restore', async (req, res) => {
       }
     }
 
+    // 3. Restaurar mesas abiertas sin cobrar que existían al momento del cierre
+    let restoredOpenTablesCount = 0;
+    for (const t of openTables) {
+      if (!t || !t.tableName) continue;
+      await client.query(`
+        INSERT INTO pos_table_orders (table_name, items, note, updated_at)
+        VALUES ($1, $2::jsonb, $3, CURRENT_TIMESTAMP)
+        ON CONFLICT (table_name)
+        DO UPDATE SET items = EXCLUDED.items, note = EXCLUDED.note, updated_at = CURRENT_TIMESTAMP
+      `, [t.tableName, JSON.stringify(t.items || []), t.note || '']);
+      restoredOpenTablesCount++;
+    }
+
+    // 4. Restaurar comandas activas de cocina sin cobrar
+    for (const k of activeKitchenOrders) {
+      if (!k || !k.id) continue;
+      await client.query(`
+        INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, CURRENT_TIMESTAMP)
+        ON CONFLICT (id)
+        DO UPDATE SET status = EXCLUDED.status, items = EXCLUDED.items, total = EXCLUDED.total, note = EXCLUDED.note
+      `, [
+        k.id,
+        k.table || 'Mesa',
+        k.waiterName || 'Mozo',
+        k.time || '00:00',
+        k.status || 'pending',
+        Boolean(k.printed),
+        JSON.stringify(k.items || []),
+        Number(k.total) || 0,
+        k.note || ''
+      ]);
+    }
+
+    // 5. Restaurar pozo de propinas
     const tipsToAdd = restoredCount > 0 ? (restoredTipsSum || Number(report.tips_pool) || 0) : 0;
     if (tipsToAdd > 0) {
       const tipsRes = await client.query("SELECT value FROM pos_config WHERE key = 'general_tips_pool'");
@@ -1617,7 +1712,7 @@ app.post('/api/night-report/:id/restore', async (req, res) => {
 
     await client.query('COMMIT');
     broadcast({ type: 'STATE_REFRESH_REQUESTED' });
-    res.json({ success: true, reportId: id, restoredCount });
+    res.json({ success: true, reportId: id, restoredCount, restoredOpenTablesCount });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('Error al restaurar cierre de noche:', err);
