@@ -3400,11 +3400,17 @@ function setMobileDrawerState(open) {
     const backdrop = document.getElementById('order-drawer-backdrop');
 
     if (open) {
-        if (content) content.classList.remove('hidden');
+        if (content) {
+            content.classList.remove('hidden');
+            content.classList.add('flex');
+        }
         if (chevron) chevron.classList.add('rotate-180');
         if (backdrop) backdrop.classList.remove('hidden');
     } else {
-        if (content) content.classList.add('hidden');
+        if (content) {
+            content.classList.add('hidden');
+            content.classList.remove('flex');
+        }
         if (chevron) chevron.classList.remove('rotate-180');
         if (backdrop) backdrop.classList.add('hidden');
     }
@@ -6936,6 +6942,262 @@ function setAdminFilterCat(cKey) {
     renderAdminMenuManager();
 }
 
+const dirtyInlineMenuPrices = new Map();
+
+function toggleAdminMenuPanel(panelName) {
+    const newItemPanel = document.getElementById('admin-panel-new-item');
+    const catsPanel = document.getElementById('admin-panel-categories');
+    if (panelName === 'new-item' && newItemPanel) {
+        const willOpen = newItemPanel.classList.contains('hidden');
+        newItemPanel.classList.toggle('hidden', !willOpen);
+        if (willOpen && catsPanel) catsPanel.classList.add('hidden');
+        if (willOpen) {
+            const nameInput = document.getElementById('new-item-name');
+            if (nameInput) setTimeout(() => nameInput.focus(), 50);
+        }
+    } else if (panelName === 'categories' && catsPanel) {
+        const willOpen = catsPanel.classList.contains('hidden');
+        catsPanel.classList.toggle('hidden', !willOpen);
+        if (willOpen && newItemPanel) newItemPanel.classList.add('hidden');
+    }
+}
+
+function updateAdminUnsavedPricesBar() {
+    const bar = document.getElementById('admin-unsaved-prices-bar');
+    const countEl = document.getElementById('admin-unsaved-prices-count');
+    if (!bar) return;
+    const count = dirtyInlineMenuPrices.size;
+    if (count > 0) {
+        bar.classList.remove('hidden');
+        if (countEl) {
+            countEl.textContent = count === 1
+                ? '1 precio modificado sin guardar'
+                : `${count} precios modificados sin guardar`;
+        }
+    } else {
+        bar.classList.add('hidden');
+    }
+}
+
+function onInlineMenuPriceInput(catKey, itemId) {
+    const cat = menuData[catKey];
+    const item = cat && Array.isArray(cat.items) ? cat.items.find(i => i.id === itemId) : null;
+    if (!item) return;
+
+    const priceInput = document.getElementById(`inline-price-${itemId}`);
+    const halfInput = document.getElementById(`inline-half-${itemId}`);
+    const saveBtn = document.getElementById(`inline-save-btn-${itemId}`);
+    if (!priceInput) return;
+
+    const nextPrice = parseFloat(priceInput.value);
+    const hasHalfInput = Boolean(halfInput);
+    const rawHalf = hasHalfInput && halfInput.value.trim() !== '' ? parseFloat(halfInput.value) : null;
+    const nextHalf = (rawHalf !== null && !isNaN(rawHalf) && rawHalf > 0) ? rawHalf : null;
+
+    const origPrice = Number(item.price) || 0;
+    const origHalf = (item.halfPrice !== null && item.halfPrice !== undefined && Number(item.halfPrice) > 0)
+        ? Number(item.halfPrice)
+        : null;
+
+    const isDirty = (!isNaN(nextPrice) && nextPrice !== origPrice) || (hasHalfInput && nextHalf !== origHalf);
+    const key = `${catKey}::${itemId}`;
+
+    if (isDirty) {
+        dirtyInlineMenuPrices.set(key, { catKey, itemId, price: nextPrice, halfPrice: nextHalf, hasHalfInput });
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.className = 'px-2.5 h-8 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 shrink-0';
+        }
+    } else {
+        dirtyInlineMenuPrices.delete(key);
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.className = 'px-2.5 h-8 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center gap-1 transition-all cursor-default shrink-0';
+        }
+    }
+    updateAdminUnsavedPricesBar();
+}
+
+function onInlineMenuPriceKeydown(e, catKey, itemId) {
+    if (e && e.key === 'Enter') {
+        e.preventDefault();
+        saveInlineMenuItemPrice(catKey, itemId);
+    }
+}
+
+function propagateMenuPriceUpdateLocally(catKey, itemId, name, oldName, price, halfPrice) {
+    const cleanBase = (s) => String(s || '')
+        .replace(/\s*\[[^\]]*\]\s*/g, ' ')
+        .replace(/\s*\(\d+\s*personas?\)\s*$/i, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+    const targetNewBase = cleanBase(name);
+    const targetOldBase = cleanBase(oldName);
+    const isLibreItem = itemId === 'pz_libre' || targetNewBase === 'pizza libre';
+    const effectiveHalfPrice = halfPrice || Math.round(price / 2);
+    const allPizzas = (catKey === 'pizzas') ? getPizzaFlavorsCatalog() : [];
+
+    const computeNextItemPrice = (it) => {
+        if (!it) return null;
+        const rawName = String(it.name || '').trim();
+        const rawLower = cleanBase(rawName);
+        if (isLibreItem) {
+            const itIsLibre = Boolean(it.isPizzaLibre || (it.id && String(it.id).startsWith('pz_libre')) || /^pizza\s+libre/i.test(rawName));
+            return (itIsLibre && Number(it.price) > 0) ? price : null;
+        }
+        if (catKey === 'pizzas') {
+            if (it.isHalfPizza || /^media\s+pizza\b/i.test(rawName)) {
+                const flavorClean = rawLower.replace(/^media\s+pizza\s+/i, '').replace(/\(1\/2\)/i, '').trim();
+                if (it.menuItemId === itemId || flavorClean === targetNewBase || (targetOldBase && flavorClean === targetOldBase)) {
+                    return effectiveHalfPrice;
+                }
+                return null;
+            }
+            if (rawName.includes(' / ') && rawName.split(' / ').length === 2) {
+                const parts = rawName.replace(/^Pizza:\s*/i, '').replace(/^Pizza\s+/i, '').split(' / ').map(s => cleanBase(s));
+                if (parts.includes(targetNewBase) || (targetOldBase && parts.includes(targetOldBase))) {
+                    const f1 = allPizzas.find(p => cleanBase(p.name) === parts[0] || (parts[0] === targetOldBase && cleanBase(p.name) === targetNewBase));
+                    const f2 = allPizzas.find(p => cleanBase(p.name) === parts[1] || (parts[1] === targetOldBase && cleanBase(p.name) === targetNewBase));
+                    if (f1 && f2) return getTwoFlavorPizzaPrice(f1, f2);
+                }
+                return null;
+            }
+            if (rawLower === `pizza ${targetNewBase} (entera)` || (targetOldBase && rawLower === `pizza ${targetOldBase} (entera)`)) {
+                return price;
+            }
+            if (it.id === itemId || it.menuItemId === itemId) return price;
+            return null;
+        }
+        if (it.id === itemId || it.menuItemId === itemId) return price;
+        if (it.id && String(it.id).startsWith(itemId + '_p_')) return price;
+        const itBase = cleanBase(it.baseName || it.name);
+        if (itBase && (itBase === targetNewBase || (targetOldBase && itBase === targetOldBase))) return price;
+        return null;
+    };
+
+    let localTablesUpdated = 0;
+    Object.keys(ordersByTable).forEach(tName => {
+        const tOrder = ordersByTable[tName];
+        if (tOrder && Array.isArray(tOrder.items)) {
+            let changed = false;
+            tOrder.items.forEach(it => {
+                const nextP = computeNextItemPrice(it);
+                if (nextP !== null && Number(it.price) !== nextP) {
+                    it.price = nextP;
+                    changed = true;
+                }
+            });
+            if (changed) localTablesUpdated++;
+        }
+    });
+
+    kitchenOrders.forEach(cmd => {
+        if (cmd.status !== 'paid' && Array.isArray(cmd.items)) {
+            let changed = false;
+            cmd.items.forEach(it => {
+                const nextP = computeNextItemPrice(it);
+                if (nextP !== null && Number(it.price) !== nextP) {
+                    it.price = nextP;
+                    changed = true;
+                }
+            });
+            if (changed) {
+                cmd.total = cmd.items.reduce((acc, i) => acc + (Number(i.price) * Number(i.qty)), 0);
+            }
+        }
+    });
+
+    return localTablesUpdated;
+}
+
+async function saveInlineMenuItemPrice(catKey, itemId, silent = false) {
+    const cat = menuData[catKey];
+    const item = cat && Array.isArray(cat.items) ? cat.items.find(i => i.id === itemId) : null;
+    if (!item) return false;
+
+    const priceInput = document.getElementById(`inline-price-${itemId}`);
+    const halfInput = document.getElementById(`inline-half-${itemId}`);
+    const saveBtn = document.getElementById(`inline-save-btn-${itemId}`);
+
+    const price = priceInput ? parseFloat(priceInput.value) : Number(item.price);
+    if (isNaN(price) || price <= 0) {
+        if (!silent) showToast(`Ingresá un precio válido para ${item.name}`, 'warning');
+        return false;
+    }
+
+    let halfPrice = (item.halfPrice !== null && item.halfPrice !== undefined && Number(item.halfPrice) > 0)
+        ? Number(item.halfPrice)
+        : null;
+    if (halfInput) {
+        const rawHalf = halfInput.value.trim() !== '' ? parseFloat(halfInput.value) : NaN;
+        halfPrice = (!isNaN(rawHalf) && rawHalf > 0) ? rawHalf : null;
+    }
+
+    item.price = price;
+    item.halfPrice = halfPrice;
+
+    const localTablesUpdated = propagateMenuPriceUpdateLocally(catKey, itemId, item.name, item.name, price, halfPrice);
+    dirtyInlineMenuPrices.delete(`${catKey}::${itemId}`);
+
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.className = 'px-2.5 h-8 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center gap-1 transition-all cursor-default shrink-0';
+    }
+    if (halfInput) {
+        halfInput.placeholder = `${Math.round(price / 2)}`;
+    }
+    updateAdminUnsavedPricesBar();
+    saveLocalState();
+    renderMenuGrid();
+
+    try {
+        const res = await fetch('/api/menu/item', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: item.id,
+                categoryId: catKey,
+                name: item.name,
+                price,
+                halfPrice,
+                desc: item.desc || '',
+                subcategory: item.subcategory || '',
+                perPerson: Boolean(item.perPerson)
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!silent) {
+            const updatedTablesCount = Math.max(localTablesUpdated, Number(data.updatedActiveTables) || 0);
+            if (updatedTablesCount > 0) {
+                showToast(`${item.name}: $${price.toLocaleString('es-AR')} guardado (y actualizado en ${updatedTablesCount} mesa${updatedTablesCount === 1 ? '' : 's'})`, 'success');
+            } else {
+                showToast(`${item.name}: precio actualizado`, 'success');
+            }
+        }
+        return true;
+    } catch (e) {
+        console.error('Error guardando precio inline:', e);
+        if (!silent) showToast('Error al guardar en el servidor', 'error');
+        return false;
+    }
+}
+
+async function saveAllDirtyInlineMenuPrices() {
+    const entries = Array.from(dirtyInlineMenuPrices.values());
+    if (entries.length === 0) return;
+
+    let saved = 0;
+    for (const entry of entries) {
+        const ok = await saveInlineMenuItemPrice(entry.catKey, entry.itemId, true);
+        if (ok) saved++;
+    }
+    if (saved > 0) {
+        showToast(`${saved} precio${saved === 1 ? '' : 's'} actualizado${saved === 1 ? '' : 's'} en la carta y mesas activas`, 'success');
+    }
+    refreshActiveViews();
+}
+
 function renderAdminMenuManager() {
     // 1. Selector de categorías para agregar productos
     const select = document.getElementById('new-item-cat');
@@ -7104,46 +7366,84 @@ function renderAdminMenuManager() {
                             </div>
                         ` : '';
 
+                        const isPizzaWithHalf = (cKey === 'pizzas' && item.id !== 'pz_libre' && !item.name.toLowerCase().includes('pizza libre'));
+                        const dirtyEntry = dirtyInlineMenuPrices.get(`${cKey}::${item.id}`);
+                        const displayedPriceVal = dirtyEntry ? dirtyEntry.price : item.price;
+                        const savedHalfVal = (item.halfPrice !== null && item.halfPrice !== undefined && Number(item.halfPrice) > 0) ? Number(item.halfPrice) : '';
+                        const displayedHalfVal = dirtyEntry
+                            ? (dirtyEntry.halfPrice !== null && dirtyEntry.halfPrice !== undefined ? dirtyEntry.halfPrice : '')
+                            : savedHalfVal;
+                        const isRowDirty = Boolean(dirtyEntry);
+                        const autoHalfPlaceholder = Math.round((Number(displayedPriceVal) || Number(item.price) || 0) / 2);
+
                         return `
-                            <div class="p-2 rounded-xl ${itemToday ? 'bg-slate-50 hover:bg-white border-slate-200' : 'bg-amber-50/30 border-amber-200'} border text-xs">
-                                <div class="flex items-center justify-between gap-2">
-                                    <div class="flex-1 min-w-0 pr-1">
+                            <div class="p-2.5 rounded-xl ${itemToday ? 'bg-slate-50/80 hover:bg-white border-slate-200' : 'bg-amber-50/30 border-amber-200'} border text-xs transition-colors">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <!-- Nombre y estado -->
+                                    <div class="flex-1 min-w-0">
                                         <div class="flex items-center gap-1.5 flex-wrap">
-                                            <h6 class="font-bold text-slate-800 truncate">${item.name}</h6>
+                                            <h6 class="font-bold text-slate-900 text-xs sm:text-[13px] leading-tight">${escapeHtmlSafe(item.name)}</h6>
                                             ${scheduleBadge}
                                             ${isPerPersonMenuItem(item, cKey) ? '<span class="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold">Por persona</span>' : ''}
                                             ${getEffectiveItemSubcategory(item, cKey) ? `<span class="text-[9px] px-1.5 py-0.2 rounded-full bg-slate-200/80 text-slate-700 font-semibold">${escapeHtmlSafe(getEffectiveItemSubcategory(item, cKey))}</span>` : ''}
                                         </div>
-                                        ${item.desc ? `<p class="text-[11px] text-slate-400 truncate">${item.desc}</p>` : ''}
+                                        ${item.desc ? `<p class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtmlSafe(item.desc)}</p>` : ''}
                                     </div>
-                                    <div class="flex items-center space-x-1 shrink-0">
-                                        <div class="text-right mr-1">
-                                            <span class="font-bold text-slate-900 block">$${item.price.toLocaleString()}</span>
-                                            ${(cKey === 'pizzas' && item.id !== 'pz_libre' && !item.name.toLowerCase().includes('pizza libre')) ? `<span class="text-[10px] font-bold text-emerald-700 block">1/2: $${getPizzaHalfPrice(item).toLocaleString()}</span>` : ''}
+
+                                    <!-- Precios al costado + acciones compactas -->
+                                    <div class="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap shrink-0">
+                                        <div class="flex items-center gap-1.5">
+                                            ${isPizzaWithHalf ? `
+                                                <label class="flex items-center bg-white border border-slate-200 focus-within:border-[#2563eb] rounded-lg px-2 h-8 shadow-2xs" title="Precio Pizza Entera">
+                                                    <span class="text-[10px] font-bold text-slate-400 mr-1 select-none">Ent. $</span>
+                                                    <input type="number" inputmode="numeric" id="inline-price-${item.id}" value="${displayedPriceVal}"
+                                                        oninput="onInlineMenuPriceInput('${cKey}', '${item.id}')"
+                                                        onkeydown="onInlineMenuPriceKeydown(event, '${cKey}', '${item.id}')"
+                                                        class="w-16 sm:w-20 text-right font-black text-xs text-slate-900 bg-transparent focus:outline-none">
+                                                </label>
+                                                <label class="flex items-center bg-emerald-50/60 border border-emerald-200 focus-within:border-emerald-500 rounded-lg px-2 h-8 shadow-2xs" title="Precio Media Pizza (vacío = 50%)">
+                                                    <span class="text-[10px] font-bold text-emerald-700 mr-1 select-none">1/2 $</span>
+                                                    <input type="number" inputmode="numeric" id="inline-half-${item.id}" value="${displayedHalfVal}" placeholder="${autoHalfPlaceholder}"
+                                                        oninput="onInlineMenuPriceInput('${cKey}', '${item.id}')"
+                                                        onkeydown="onInlineMenuPriceKeydown(event, '${cKey}', '${item.id}')"
+                                                        class="w-16 sm:w-20 text-right font-black text-xs text-emerald-900 placeholder-emerald-400 bg-transparent focus:outline-none">
+                                                </label>
+                                            ` : `
+                                                <label class="flex items-center bg-white border border-slate-200 focus-within:border-[#2563eb] rounded-lg px-2 h-8 shadow-2xs" title="Precio del producto">
+                                                    <span class="text-[11px] font-bold text-slate-400 mr-1 select-none">$</span>
+                                                    <input type="number" inputmode="numeric" id="inline-price-${item.id}" value="${displayedPriceVal}"
+                                                        oninput="onInlineMenuPriceInput('${cKey}', '${item.id}')"
+                                                        onkeydown="onInlineMenuPriceKeydown(event, '${cKey}', '${item.id}')"
+                                                        class="w-20 sm:w-24 text-right font-black text-xs text-slate-900 bg-transparent focus:outline-none">
+                                                </label>
+                                            `}
+                                            <button type="button" id="inline-save-btn-${item.id}"
+                                                onclick="saveInlineMenuItemPrice('${cKey}', '${item.id}')"
+                                                ${isRowDirty ? '' : 'disabled'}
+                                                title="Guardar precio"
+                                                class="px-2.5 h-8 rounded-lg text-[11px] font-bold ${isRowDirty ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer active:scale-95' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-default'} flex items-center justify-center gap-1 transition-all shrink-0">
+                                                <i class="fa-solid fa-check"></i>
+                                            </button>
                                         </div>
-                                        <button type="button" onclick="toggleItemAvailableToday('${cKey}', '${item.id}')"
-                                            class="px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${isAvail ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200' : 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'}"
-                                            title="Activar o pausar este plato">
-                                            ${isAvail ? 'Sí' : 'No'}
-                                        </button>
-                                        ${cKey !== 'pizzas' ? `
-                                        <button type="button" onclick="toggleItemPerPerson('${cKey}', '${item.id}')"
-                                            class="px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${isPerPersonMenuItem(item, cKey) ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}"
-                                            title="Activar/desactivar selector de cantidad de personas (como Pizza Libre / Parrilla)">
-                                            <i class="fa-solid fa-users text-[9px] mr-0.5"></i>Pers.
-                                        </button>
-                                        ` : ''}
-                                        <button type="button" onclick="toggleItemDaysEditor('${item.id}')"
-                                            class="px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${hasCustomDays || isExpanded ? 'bg-blue-100 text-[#2563eb] border border-blue-300' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}"
-                                            title="Elegir días específicos para este plato">
-                                            Días
-                                        </button>
-                                        <button onclick="openEditMenuItemModal('${cKey}', '${item.id}')" class="text-slate-400 hover:text-blue-600 p-1.5 min-w-[30px] min-h-[30px] flex items-center justify-center rounded-xl hover:bg-blue-50 transition-colors cursor-pointer" title="Editar precio o datos">
-                                            <i class="fa-solid fa-pen text-xs"></i>
-                                        </button>
-                                        <button onclick="deleteMenuItem('${cKey}', '${item.id}')" class="text-slate-400 hover:text-rose-600 p-1.5 min-w-[30px] min-h-[30px] flex items-center justify-center rounded-xl hover:bg-rose-50 transition-colors cursor-pointer" title="Eliminar">
-                                            <i class="fa-solid fa-trash-can text-xs"></i>
-                                        </button>
+
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <button type="button" onclick="toggleItemAvailableToday('${cKey}', '${item.id}')"
+                                                class="px-2 h-8 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${isAvail ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200' : 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'}"
+                                                title="Activar o pausar este plato">
+                                                ${isAvail ? 'Sí' : 'No'}
+                                            </button>
+                                            <button type="button" onclick="toggleItemDaysEditor('${item.id}')"
+                                                class="px-2 h-8 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${hasCustomDays || isExpanded ? 'bg-blue-100 text-[#2563eb] border border-blue-300' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}"
+                                                title="Elegir días específicos para este plato">
+                                                Días
+                                            </button>
+                                            <button onclick="openEditMenuItemModal('${cKey}', '${item.id}')" class="text-slate-500 hover:text-blue-600 w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 hover:bg-blue-50 transition-colors cursor-pointer" title="Editar nombre, descripción u opciones">
+                                                <i class="fa-solid fa-pen text-[11px]"></i>
+                                            </button>
+                                            <button onclick="deleteMenuItem('${cKey}', '${item.id}')" class="text-slate-400 hover:text-rose-600 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" title="Eliminar">
+                                                <i class="fa-solid fa-trash-can text-[11px]"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 ${itemDayPills}
@@ -7156,6 +7456,7 @@ function renderAdminMenuManager() {
     }).join('');
 
     document.getElementById('admin-total-products-badge').innerText = `${totalItems} ítems`;
+    updateAdminUnsavedPricesBar();
 }
 
 async function saveCategoryAvailabilityToServer(cKey) {
@@ -7607,6 +7908,7 @@ async function saveEditedMenuItem() {
         }
     });
 
+    dirtyInlineMenuPrices.delete(`${catKey}::${itemId}`);
     saveLocalState();
     closeEditMenuItemModal();
     renderAdminMenuManager();
