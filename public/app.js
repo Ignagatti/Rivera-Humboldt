@@ -2163,6 +2163,34 @@ function onPizzaItemClicked(itemId) {
     }
     const tableItems = ordersByTable[currentTable].items;
 
+    // MODO 0.5: Media Pizza (1/2 pizza al 50% del valor)
+    if (pizzaSelectionMode === 0.5) {
+        const halfPrice = Math.round(Number(item.price) / 2);
+        const pizzaTitle = `Media Pizza ${item.name} (1/2)`;
+        const existing = tableItems.find(i => i.name === pizzaTitle && Number(i.price) === Number(halfPrice) && !(i.note || '').trim());
+        if (existing) {
+            existing.qty += 1;
+        } else {
+            tableItems.push({
+                id: `pz_half_${Date.now().toString().slice(-6)}_${Math.floor(Math.random() * 1000)}`,
+                menuItemId: item.id,
+                categoryId: 'pizzas',
+                name: pizzaTitle,
+                price: halfPrice,
+                qty: 1,
+                sentQty: 0,
+                isPizza: true,
+                isHalfPizza: true
+            });
+        }
+        markLocalTableEdited();
+        saveCurrentTableState();
+        renderOrderList();
+        renderMenuGrid();
+        showToast(`Media Pizza ${item.name} ($${halfPrice.toLocaleString()}) agregada a ${currentTable}`, 'success');
+        return;
+    }
+
     // MODO 1: Entera y se va agregando directamente (acumulando si ya existe en la mesa)
     if (pizzaSelectionMode === 1) {
         const pizzaTitle = `Pizza ${item.name} (Entera)`;
@@ -2637,7 +2665,13 @@ function renderMenuGrid() {
         if (isPizzasView) {
             modesBar.classList.remove('hidden');
             let statusBarHtml = '';
-            if (pizzaSelectionMode === 2) {
+            if (pizzaSelectionMode === 0.5) {
+                statusBarHtml = `
+                    <div class="mt-2 py-1.5 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
+                        <span>Modo <strong>Media Pizza (1/2)</strong>: tocá cualquier gusto para agregar media pizza al 50% del precio.</span>
+                    </div>
+                `;
+            } else if (pizzaSelectionMode === 2) {
                 if (selectedPizzaFlavors.length === 0) {
                     statusBarHtml = `
                         <div class="mt-2 py-1.5 px-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between">
@@ -2678,7 +2712,12 @@ function renderMenuGrid() {
 
             modesBar.innerHTML = `
                 <div class="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm">
-                    <div class="grid grid-cols-3 gap-1.5">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <button type="button" onclick="setPizzaSelectionMode(0.5)"
+                            class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 0.5 ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
+                            <span>1/2 Pizza</span>
+                            <span class="text-[10px] font-normal ${pizzaSelectionMode === 0.5 ? 'text-emerald-100' : 'text-slate-400'}">Media (50%)</span>
+                        </button>
                         <button type="button" onclick="setPizzaSelectionMode(1)"
                             class="py-2 px-2 rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${pizzaSelectionMode === 1 ? 'bg-[#2563eb] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
                             <span>1 Gusto</span>
@@ -2740,7 +2779,14 @@ function renderMenuGrid() {
                 `;
             }
         } else if (isPizza) {
-            if (pizzaSelectionMode === 1) {
+            if (pizzaSelectionMode === 0.5) {
+                actionButton = `
+                    <button type="button" onclick="onPizzaItemClicked('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition-all shadow-sm flex items-center space-x-1 cursor-pointer">
+                        <i class="fa-solid fa-plus text-[10px]"></i>
+                        <span>1/2 Pizza</span>
+                    </button>
+                `;
+            } else if (pizzaSelectionMode === 1) {
                 actionButton = `
                     <button type="button" onclick="onPizzaItemClicked('${item.id}')" class="bg-[#2563eb] hover:bg-blue-600 active:scale-95 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition-all shadow-sm flex items-center space-x-1 cursor-pointer">
                         <i class="fa-solid fa-plus text-[10px]"></i>
@@ -2780,6 +2826,10 @@ function renderMenuGrid() {
             `;
         }
 
+        const displayCardPrice = (isPizza && !isPizzaLibre && pizzaSelectionMode === 0.5)
+            ? Math.round(Number(item.price) / 2)
+            : Number(item.price);
+
         return `
             <div onclick="${isPizza ? `onPizzaItemClicked('${item.id}')` : ''}" class="bg-white border ${cardBorderClass} rounded-2xl p-3.5 shadow-sm transition-all flex flex-col justify-between min-h-[128px] ${isPizza ? 'cursor-pointer' : ''} group">
                 <div>
@@ -2790,7 +2840,7 @@ function renderMenuGrid() {
                             ${isPerPerson ? '<span class="bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-black px-1.5 py-0.2 rounded-full uppercase tracking-wider shrink-0">Por persona</span>' : ''}
                             ${effSubcat ? `<span class="bg-slate-100 text-slate-600 border border-slate-200 text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0">${escapeHtmlSafe(effSubcat)}</span>` : ''}
                         </div>
-                        <span class="font-bold text-sm text-[#2563eb] shrink-0 ml-1">${item.price.toLocaleString()}${(isPizzaLibre || isPerPerson) ? '<span class="text-[9px] font-normal text-slate-400">/pers</span>' : ''}</span>
+                        <span class="font-bold text-sm ${isPizza && !isPizzaLibre && pizzaSelectionMode === 0.5 ? 'text-emerald-700' : 'text-[#2563eb]'} shrink-0 ml-1">$${displayCardPrice.toLocaleString()}${(isPizzaLibre || isPerPerson) ? '<span class="text-[9px] font-normal text-slate-400">/pers</span>' : (isPizza && !isPizzaLibre && pizzaSelectionMode === 0.5 ? '<span class="text-[9px] font-normal text-emerald-600"> (1/2)</span>' : '')}</span>
                     </div>
                     <p class="text-[11px] text-slate-500 line-clamp-2 mt-1 leading-tight min-h-[26px]">${item.desc || ''}</p>
                 </div>
@@ -7408,9 +7458,11 @@ async function saveEditedMenuItem() {
 function normalizePizzaFlavorName(name) {
     if (!name) return '';
     let clean = String(name).trim()
+        .replace(/^Media\s+Pizza\s+/i, '')
         .replace(/^Pizza\s+/i, '')
         .replace(/^\d+\/\d+\s*/, '')
         .replace(/\(Entera\)/i, '')
+        .replace(/\(1\/2\)/i, '')
         .replace(/\[.*?\]/g, '')
         .trim();
     if (clean.length === 0) return '';
@@ -7430,6 +7482,15 @@ function parsePizzaFlavorsFromItem(itemName, itemNote) {
             const parts = m[1].split(/,| y |\+/i).map(s => normalizePizzaFlavorName(s)).filter(Boolean);
             const frac = parts.length > 0 ? (1 / parts.length) : 0.5;
             parts.forEach(p => result.push({ flavor: p, fraction: frac, isLibre: true }));
+        }
+        return result;
+    }
+
+    // Caso Media Pizza (1/2)
+    if (/^media\s+pizza/i.test(name)) {
+        const single = normalizePizzaFlavorName(name);
+        if (single) {
+            result.push({ flavor: single, fraction: 0.5, isLibre: false });
         }
         return result;
     }
