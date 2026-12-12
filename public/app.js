@@ -3338,27 +3338,37 @@ function saveCurrentNote(val) {
     saveCurrentTableState();
 }
 
+const tableSaveDebounceTimers = {};
+
 async function saveCurrentTableState() {
     saveLocalState();
     markLocalTableEdited();
     const targetTable = currentTable;
-    const payload = ordersByTable[targetTable];
-    tableSaveInFlightCount++;
-    try {
-        const res = await fetch(`/api/tables/${encodeURIComponent(targetTable)}/save`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        if (res.ok) {
-            isOnlineWithServer = true;
-            setConnectionIndicator(true);
-        }
-    } catch (e) {
-        console.warn('Sincronización diferida en mesa:', e);
-    } finally {
-        tableSaveInFlightCount = Math.max(0, tableSaveInFlightCount - 1);
+    if (tableSaveDebounceTimers[targetTable]) {
+        clearTimeout(tableSaveDebounceTimers[targetTable]);
     }
+    tableSaveDebounceTimers[targetTable] = setTimeout(async () => {
+        delete tableSaveDebounceTimers[targetTable];
+        if (isSendingOrderInFlight && targetTable === currentTable) return;
+        const payload = ordersByTable[targetTable];
+        if (!payload) return;
+        tableSaveInFlightCount++;
+        try {
+            const res = await fetchWithTimeout(`/api/tables/${encodeURIComponent(targetTable)}/save`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            }, 8000);
+            if (res.ok) {
+                isOnlineWithServer = true;
+                setConnectionIndicator(true);
+            }
+        } catch (e) {
+            console.warn('Sincronización diferida en mesa:', e);
+        } finally {
+            tableSaveInFlightCount = Math.max(0, tableSaveInFlightCount - 1);
+        }
+    }, 250);
 }
 
 // ================= BOTTOM DRAWER DESPLEGABLE MÓVIL =================
@@ -3425,7 +3435,7 @@ function renderOrderList() {
                         <p class="text-[11px] text-amber-800">Tienes <strong>${newItemsCount}</strong> plato${newItemsCount === 1 ? '' : 's'} pendiente${newItemsCount === 1 ? '' : 's'} de enviar a cocina.</p>
                     </div>
                 </div>
-                <button onclick="sendOrderToKitchen()" class="bg-amber-500 hover:bg-amber-600 text-white font-black px-3.5 py-2 rounded-xl text-xs shadow-md transition-all shrink-0 cursor-pointer flex items-center space-x-1.5 active:scale-95">
+                <button id="banner-send-order-btn" onclick="sendOrderToKitchen()" class="bg-amber-500 hover:bg-amber-600 text-white font-black px-3.5 py-2 rounded-xl text-xs shadow-md transition-all shrink-0 cursor-pointer flex items-center space-x-1.5 active:scale-95">
                     <i class="fa-solid fa-paper-plane"></i>
                     <span>Enviar Ya</span>
                 </button>
@@ -3514,15 +3524,24 @@ let isSendingOrderInFlight = false;
 
 async function sendOrderToKitchen() {
     if (isSendingOrderInFlight) return;
-    const tableOrder = ordersByTable[currentTable];
+    const targetTable = currentTable;
+    const tableOrder = ordersByTable[targetTable];
     if (!tableOrder || tableOrder.items.length === 0) return;
+
+    // Cancelar cualquier guardado de borrador pendiente de esta mesa para evitar que pise la comanda
+    if (tableSaveDebounceTimers[targetTable]) {
+        clearTimeout(tableSaveDebounceTimers[targetTable]);
+        delete tableSaveDebounceTimers[targetTable];
+    }
 
     // Calcular SOLAMENTE los ítems nuevos o cantidades agregadas que no fueron enviadas antes
     const newItemsToSend = [];
+    const sentRefs = [];
     tableOrder.items.forEach(item => {
         const sent = item.sentQty || 0;
         const diff = item.qty - sent;
         if (diff > 0) {
+            sentRefs.push({ item, diff });
             newItemsToSend.push({
                 ...item,
                 id: item.id || `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -3546,103 +3565,124 @@ async function sendOrderToKitchen() {
     isSendingOrderInFlight = true;
     markLocalTableEdited();
 
+    const sendBtn = document.getElementById('send-order-btn');
+    const bannerSendBtn = document.getElementById('banner-send-order-btn');
+    const originalSendBtnHtml = sendBtn ? sendBtn.innerHTML : null;
+    const originalBannerBtnHtml = bannerSendBtn ? bannerSendBtn.innerHTML : null;
+    if (sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Enviando...</span>`;
+    }
+    if (bannerSendBtn) {
+        bannerSendBtn.disabled = true;
+        bannerSendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Enviando...</span>`;
+    }
+
     // Buscar si ya existe una comanda activa para esta mesa
-    const existingCmd = kitchenOrders.find(o => o.table === currentTable && o.status !== 'paid');
+    const existingCmd = kitchenOrders.find(o => o.table === targetTable && o.status !== 'paid');
     const isAddon = Boolean(existingCmd);
 
     const waiter = currentUser ? currentUser.name : "Mozo";
     const nowTs = Date.now();
     const timeStr = formatLocalTime24(new Date(nowTs));
     const roundTotal = newItemsToSend.reduce((acc, i) => acc + (i.price * i.qty), 0);
-    const cmdId = existingCmd ? existingCmd.id : `CMD-${Math.floor(100 + Math.random() * 900)}`;
+    const cmdId = existingCmd
+        ? existingCmd.id
+        : `CMD-${nowTs.toString(36).toUpperCase().slice(-5)}${Math.floor(10 + Math.random() * 90)}`;
+    const clientRequestId = `req_${nowTs}_${Math.floor(1000 + Math.random() * 9000)}`;
 
     const newCmdPayload = {
         id: cmdId,
-        table: currentTable,
+        table: targetTable,
         waiterName: waiter,
         time: timeStr,
         status: "pending",
         printed: false,
         items: newItemsToSend,
         total: roundTotal,
-        note: tableOrder.note || ""
+        note: tableOrder.note || "",
+        clientRequestId
     };
 
-    // Marcar como enviados todos los ítems actuales de la mesa
-    tableOrder.items.forEach(item => {
-        item.sentQty = item.qty;
-    });
-
-    if (existingCmd) {
-        // Unificar en la comanda activa existente preservando la bandera printed y la hora de los ítems previos
-        const prevItems = (existingCmd.items || []).map(it => ({
-            ...it,
-            printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existingCmd.printed),
-            sentAt: it.sentAt || existingCmd.time || timeStr
-        }));
-        const formattedNew = newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr, sentAtTs: nowTs, isAddon: true }));
-        existingCmd.items = [...prevItems, ...formattedNew];
-        existingCmd.total = existingCmd.items.reduce((acc, i) => acc + (i.price * i.qty), 0);
-        existingCmd.status = 'pending';
-        const oldestPending = getOldestPendingItem(existingCmd.items);
-        existingCmd.time = (oldestPending && oldestPending.sentAt) ? oldestPending.sentAt : (existingCmd.time || timeStr);
-        if (!existingCmd.waiterName || !waiter.toLowerCase().includes('encargado')) {
-            existingCmd.waiterName = waiter;
-        }
-        existingCmd.printed = false;
-        if (tableOrder.note) existingCmd.note = tableOrder.note;
-    } else {
-        const fullNewCmd = {
-            id: cmdId,
-            table: currentTable,
-            waiterName: waiter,
-            time: timeStr,
-            status: "pending",
-            printed: false,
-            items: newItemsToSend.map(it => ({ ...it, status: 'pending', printed: false, sentAt: timeStr, sentAtTs: nowTs })),
-            total: roundTotal,
-            note: tableOrder.note || ""
-        };
-        kitchenOrders.unshift(fullNewCmd);
-    }
-
-    saveLocalState();
-    refreshActiveViews();
+    let confirmedOrder = null;
+    let lastErrorMsg = '';
 
     try {
         tableSaveInFlightCount++;
-        const res = await fetch('/api/orders/send-kitchen', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(newCmdPayload)
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (data.order) {
-                const idx = kitchenOrders.findIndex(o => o.id === data.order.id || (o.table === data.order.table && o.status !== 'paid'));
-                if (idx >= 0) kitchenOrders[idx] = data.order;
-                else kitchenOrders.unshift(data.order);
-                syncTableWithActiveKitchenOrder(data.order.table);
-                saveLocalState();
-                refreshActiveViews();
+        // Hasta 2 intentos con timeout de 10s cada uno (idempotente por clientRequestId: nunca duplica platos)
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                const res = await fetchWithTimeout('/api/orders/send-kitchen', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(newCmdPayload)
+                }, 10000);
+
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.success && data.order) {
+                        confirmedOrder = data.order;
+                        break;
+                    }
+                    lastErrorMsg = (data && data.error) ? data.error : 'Respuesta inválida del servidor';
+                } else {
+                    let errBody = '';
+                    try {
+                        const errJson = await res.json();
+                        errBody = errJson && errJson.error ? errJson.error : '';
+                    } catch (_) { }
+                    lastErrorMsg = errBody || `Error del servidor (${res.status})`;
+                    // Si es error 4xx (datos inválidos), no reintentar
+                    if (res.status >= 400 && res.status < 500) break;
+                }
+            } catch (err) {
+                lastErrorMsg = (err && err.name === 'AbortError')
+                    ? 'Tiempo de espera agotado (señal lenta)'
+                    : 'Sin conexión con el servidor';
             }
-            isOnlineWithServer = true;
-            setConnectionIndicator(true);
+
+            if (attempt < 2) {
+                await new Promise(r => setTimeout(r, 700));
+            }
         }
-    } catch (e) {
-        console.warn('Error enviando comanda a la base de datos:', e);
     } finally {
         tableSaveInFlightCount = Math.max(0, tableSaveInFlightCount - 1);
         isSendingOrderInFlight = false;
+        if (sendBtn && originalSendBtnHtml !== null) {
+            sendBtn.innerHTML = originalSendBtnHtml;
+        }
+        if (bannerSendBtn && originalBannerBtnHtml !== null) {
+            bannerSendBtn.disabled = false;
+            bannerSendBtn.innerHTML = originalBannerBtnHtml;
+        }
     }
 
-    // Regresar de inmediato al menú de mesas en el salón (sin alertas bloqueantes)
-    backToTablesView();
+    if (!confirmedOrder) {
+        isOnlineWithServer = false;
+        setConnectionIndicator(false);
+        renderOrderList();
+        showToast(`No se pudo enviar la comanda: ${lastErrorMsg}. Tocá Enviar nuevamente.`, 'error');
+        return;
+    }
 
-    // Notificación sutil no intrusiva de éxito
+    // Confirmado por Neon DB: marcar exactamente las cantidades enviadas (preservando ítems agregados durante el viaje)
+    sentRefs.forEach(({ item, diff }) => {
+        item.sentQty = Math.min(Number(item.qty) || 0, (Number(item.sentQty) || 0) + diff);
+    });
+
+    const idx = kitchenOrders.findIndex(o => o.id === confirmedOrder.id || (o.table === confirmedOrder.table && o.status !== 'paid'));
+    if (idx >= 0) kitchenOrders[idx] = confirmedOrder;
+    else kitchenOrders.unshift(confirmedOrder);
+
+    syncTableWithActiveKitchenOrder(confirmedOrder.table);
+    isOnlineWithServer = true;
+    setConnectionIndicator(true);
+    saveLocalState();
+    refreshActiveViews();
+
     const toastMsg = isAddon
-        ? `Nuevos platos agregados a la comanda de ${currentTable}`
-        : `Comanda de ${currentTable} enviada a cocina`;
+        ? `Nuevos platos agregados a la comanda de ${targetTable}`
+        : `Comanda de ${targetTable} enviada a cocina`;
     showToast(toastMsg, 'success');
 }
 

@@ -363,9 +363,14 @@ function getOldestPendingSentAt(items, fallbackTime) {
 
 // 3. Enviar comanda a cocina
 app.post('/api/orders/send-kitchen', async (req, res) => {
-  const { id, table, waiterName, time, status, printed, items, total, note } = req.body;
+  const { id, table, waiterName, time, status, printed, items, total, note, clientRequestId } = req.body;
+  if (!table || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ success: false, error: 'La comanda debe incluir mesa y al menos un producto.' });
+  }
+
   const nowTs = Date.now();
   const serverTimeStr = formatArgentinaTime24(new Date(nowTs));
+  const reqToken = clientRequestId ? String(clientRequestId).slice(0, 64) : null;
 
   try {
     // Buscar si ya existe una comanda activa para esta mesa
@@ -378,7 +383,25 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
 
     if (activeRes.rows.length > 0) {
       const existing = activeRes.rows[0];
-      const existingItems = (Array.isArray(existing.items) ? existing.items : []).map(it => ({
+      const existingRawItems = Array.isArray(existing.items) ? existing.items : [];
+
+      // Idempotencia: si es un reintento automático de una petición ya procesada, devolver la comanda sin duplicar platos
+      if (reqToken && existingRawItems.some(it => it && it.clientRequestId === reqToken)) {
+        finalOrder = {
+          id: existing.id,
+          table: existing.table_name,
+          waiterName: existing.waiter_name,
+          time: existing.time,
+          status: existing.status,
+          printed: Boolean(existing.printed),
+          items: existingRawItems,
+          total: Number(existing.total) || 0,
+          note: existing.note || ''
+        };
+        return res.json({ success: true, order: finalOrder, deduplicated: true });
+      }
+
+      const existingItems = existingRawItems.map(it => ({
         ...it,
         printed: typeof it.printed === 'boolean' ? it.printed : Boolean(existing.printed),
         sentAt: it.sentAt || existing.time || serverTimeStr
@@ -397,7 +420,8 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         sentAtTs: nowTs,
         isAddon: true,
         isPizzaLibre: it.isPizzaLibre || false,
-        libreRound: it.libreRound || null
+        libreRound: it.libreRound || null,
+        ...(reqToken ? { clientRequestId: reqToken } : {})
       }));
 
       // Mantener los existentes acumulando cantidades si ambos están pendientes y sin imprimir
@@ -413,6 +437,7 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
           );
           if (incIdx >= 0) {
             ex.qty = (Number(ex.qty) || 1) + (Number(incomingList[incIdx].qty) || 1);
+            if (reqToken) ex.clientRequestId = reqToken;
             incomingList.splice(incIdx, 1);
           }
         }
@@ -457,7 +482,15 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         note: mergedNote
       };
     } else {
-      const cmdId = id || `CMD-${Math.floor(100 + Math.random() * 900)}`;
+      const makeUniqueCmdId = () => `CMD-${Date.now().toString(36).toUpperCase().slice(-5)}${Math.floor(10 + Math.random() * 90)}`;
+      let cmdId = makeUniqueCmdId();
+      if (id && typeof id === 'string' && id.trim().length > 0 && id.trim().length <= 45) {
+        const dupCheck = await pool.query("SELECT 1 FROM pos_kitchen_orders WHERE id = $1 LIMIT 1", [id.trim()]);
+        if (dupCheck.rows.length === 0) {
+          cmdId = id.trim();
+        }
+      }
+
       const formattedItems = (items || []).map(it => ({
         ...it,
         id: it.id || `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -470,14 +503,28 @@ app.post('/api/orders/send-kitchen', async (req, res) => {
         sentAt: serverTimeStr,
         sentAtTs: nowTs,
         isPizzaLibre: it.isPizzaLibre || false,
-        libreRound: it.libreRound || null
+        libreRound: it.libreRound || null,
+        ...(reqToken ? { clientRequestId: reqToken } : {})
       }));
       const calcTotal = formattedItems.reduce((acc, i) => acc + (Number(i.price) * Number(i.qty)), 0);
 
-      await pool.query(`
-        INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at)
-        VALUES ($1, $2, $3, $4, 'pending', FALSE, $5::jsonb, $6, $7, CURRENT_TIMESTAMP)
-      `, [cmdId, table, waiterName, serverTimeStr, JSON.stringify(formattedItems), calcTotal, note || '']);
+      // Reintentar con ID nuevo si llegara a ocurrir una colisión de clave primaria simultánea (23505)
+      let inserted = false;
+      for (let attempt = 0; attempt < 4 && !inserted; attempt++) {
+        try {
+          await pool.query(`
+            INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at)
+            VALUES ($1, $2, $3, $4, 'pending', FALSE, $5::jsonb, $6, $7, CURRENT_TIMESTAMP)
+          `, [cmdId, table, waiterName, serverTimeStr, JSON.stringify(formattedItems), calcTotal, note || '']);
+          inserted = true;
+        } catch (insertErr) {
+          if (insertErr && insertErr.code === '23505' && attempt < 3) {
+            cmdId = makeUniqueCmdId();
+          } else {
+            throw insertErr;
+          }
+        }
+      }
 
       finalOrder = {
         id: cmdId,
