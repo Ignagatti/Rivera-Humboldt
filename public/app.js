@@ -643,6 +643,7 @@ function renderStaffLoginList() {
     let html = '';
 
     if (mozos.length === 0) {
+        container.className = 'overflow-y-auto flex-1 min-h-0 pr-0.5 space-y-2';
         html += `
             <div class="bg-blue-50/60 border border-blue-200 rounded-2xl p-4 text-center space-y-2 mb-2">
                 <div class="w-10 h-10 rounded-xl bg-white border border-blue-200 text-[#2563eb] flex items-center justify-center mx-auto shadow-sm">
@@ -657,18 +658,22 @@ function renderStaffLoginList() {
             </div>
         `;
     } else {
+        const useGrid = mozos.length >= 5;
+        container.className = useGrid
+            ? 'overflow-y-auto flex-1 min-h-0 pr-0.5 grid grid-cols-2 gap-2 content-start'
+            : 'overflow-y-auto flex-1 min-h-0 pr-0.5 space-y-2';
         html += mozos.map(s => `
-            <button onclick="loginAs('${s.id}')" class="w-full bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 p-3.5 rounded-2xl flex items-center justify-between transition-all group cursor-pointer shadow-sm">
-                <div class="flex items-center space-x-3">
-                    <div class="w-10 h-10 rounded-xl bg-white border border-slate-200 text-[#2563eb] flex items-center justify-center group-hover:scale-105 transition-transform shadow-sm font-bold">
+            <button onclick="loginAs('${s.id}')" class="w-full bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 ${useGrid ? 'p-2.5' : 'p-3'} rounded-2xl flex items-center justify-between gap-2 transition-all group cursor-pointer shadow-sm min-w-0">
+                <div class="flex items-center space-x-2.5 min-w-0">
+                    <div class="${useGrid ? 'w-8 h-8 text-xs' : 'w-9 h-9 text-sm'} rounded-xl bg-white border border-slate-200 text-[#2563eb] flex items-center justify-center group-hover:scale-105 transition-transform shadow-sm font-bold shrink-0">
                         ${s.name.charAt(0)}
                     </div>
-                    <div class="text-left">
-                        <h4 class="font-bold text-sm text-slate-800 group-hover:text-[#2563eb] transition-colors">${s.name}</h4>
-                        <span class="text-[11px] text-slate-500">${s.role}</span>
+                    <div class="text-left min-w-0">
+                        <h4 class="font-bold ${useGrid ? 'text-xs sm:text-sm' : 'text-sm'} text-slate-800 group-hover:text-[#2563eb] transition-colors truncate">${s.name}</h4>
+                        <span class="text-[10px] sm:text-[11px] text-slate-500 block truncate">${s.role}</span>
                     </div>
                 </div>
-                <i class="fa-solid fa-chevron-right text-xs text-slate-400 group-hover:text-[#2563eb] transition-colors"></i>
+                <i class="fa-solid fa-chevron-right text-[10px] sm:text-xs text-slate-400 group-hover:text-[#2563eb] transition-colors shrink-0"></i>
             </button>
         `).join('');
     }
@@ -2015,17 +2020,40 @@ function changePizzaLibreCount(delta) {
     updatePizzaLibreModalDisplay();
 }
 
+function getPizzaLibreUnitPrice() {
+    if (menuData && menuData.pizzas && Array.isArray(menuData.pizzas.items)) {
+        const libreItem = menuData.pizzas.items.find(i =>
+            i.id === 'pz_libre' || String(i.name || '').toLowerCase().includes('pizza libre')
+        );
+        if (libreItem && Number(libreItem.price) > 0) {
+            return Number(libreItem.price);
+        }
+    }
+    for (const catKey in menuData) {
+        const items = menuData[catKey] && menuData[catKey].items;
+        if (!Array.isArray(items)) continue;
+        const found = items.find(i => i.id === 'pz_libre' || String(i.name || '').toLowerCase().includes('pizza libre'));
+        if (found && Number(found.price) > 0) {
+            return Number(found.price);
+        }
+    }
+    return 16000;
+}
+
 function updatePizzaLibreModalDisplay() {
-    const total = (pizzaLibreCount || 1) * 16000;
+    const unitPrice = getPizzaLibreUnitPrice();
+    const total = (pizzaLibreCount || 1) * unitPrice;
+    const unitLabelElem = document.getElementById('pizza-libre-unit-price-label');
     const countElem = document.getElementById('pizza-libre-count');
     const totalElem = document.getElementById('pizza-libre-total-display');
+    if (unitLabelElem) unitLabelElem.innerText = `$${unitPrice.toLocaleString('es-AR')} por persona (1ra Ronda)`;
     if (countElem) countElem.innerText = pizzaLibreCount;
-    if (totalElem) totalElem.innerText = `$${total.toLocaleString()}`;
+    if (totalElem) totalElem.innerText = `$${total.toLocaleString('es-AR')}`;
 }
 
 function confirmAddPizzaLibre() {
     const persons = pizzaLibreCount || 1;
-    const unitPrice = 16000;
+    const unitPrice = getPizzaLibreUnitPrice();
     const textInput = document.getElementById('pizza-libre-exclusions-text');
     const exclusionsText = textInput ? textInput.value.trim() : '';
 
