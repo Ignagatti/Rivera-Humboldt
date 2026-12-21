@@ -10178,8 +10178,37 @@ async function confirmNightClosure() {
 // ================= GESTIÓN Y AUDITORÍA DE CIERRES ARCHIVADOS =================
 
 let activeDetailReportId = null;
+const archivedNightDetailsCache = new Map();
 
-function openSavedNightDetailModal(reportId) {
+async function ensureSavedNightReportDetails(report) {
+    if (!report || !report.id) return {};
+    if (report.details && typeof report.details === 'object') {
+        archivedNightDetailsCache.set(report.id, report.details);
+        return report.details;
+    }
+    if (archivedNightDetailsCache.has(report.id)) {
+        const cached = archivedNightDetailsCache.get(report.id);
+        report.details = cached;
+        return cached || {};
+    }
+    try {
+        const res = await fetchWithTimeout(`/api/night-report/${encodeURIComponent(report.id)}/details`, {}, 8000);
+        if (res.ok) {
+            const data = await res.json();
+            if (data && data.success) {
+                const det = (data.details && typeof data.details === 'object') ? data.details : {};
+                archivedNightDetailsCache.set(report.id, det);
+                report.details = det;
+                return det;
+            }
+        }
+    } catch (err) {
+        console.warn('Error cargando detalle de cierre archivado:', err);
+    }
+    return {};
+}
+
+async function openSavedNightDetailModal(reportId) {
     const report = savedNightReports.find(r => r.id === reportId);
     if (!report) {
         showToast('Reporte no encontrado', 'warning');
@@ -10195,7 +10224,18 @@ function openSavedNightDetailModal(reportId) {
     if (title) title.innerText = `Auditoría: ${report.id}`;
     if (subtitle) subtitle.innerText = `${formatSavedNightDate(report)} • Total: $${Number(report.totalSales || 0).toLocaleString('es-AR')}`;
 
-    const details = report.details || {};
+    if (modal) modal.classList.remove('hidden');
+    if (body && !report.details && !archivedNightDetailsCache.has(report.id)) {
+        body.innerHTML = `
+            <div class="py-10 text-center text-slate-400 space-y-2">
+                <i class="fa-solid fa-spinner fa-spin text-xl text-[#2563eb]"></i>
+                <p class="text-xs font-medium">Cargando detalle del cierre...</p>
+            </div>
+        `;
+    }
+
+    const details = await ensureSavedNightReportDetails(report);
+    if (activeDetailReportId !== reportId) return;
     const categories = Array.isArray(details.categories) ? details.categories : [];
     const ranking = Array.isArray(details.ranking) ? details.ranking : [];
     const waiters = Array.isArray(details.waiterBreakdown) ? details.waiterBreakdown : [];
@@ -10365,7 +10405,7 @@ async function printArchivedNightById(reportId) {
         return;
     }
 
-    const details = report.details || {};
+    const details = (await ensureSavedNightReportDetails(report)) || {};
     const categories = Array.isArray(details.categories) ? details.categories : [];
     const ranking = Array.isArray(details.ranking) ? details.ranking : [];
     const waiterBreakdown = Array.isArray(details.waiterBreakdown) ? details.waiterBreakdown : [];
@@ -10421,7 +10461,7 @@ function printArchivedNightThermal() {
     printArchivedNightById(activeDetailReportId);
 }
 
-function restoreArchivedNightPrompt(reportId) {
+async function restoreArchivedNightPrompt(reportId) {
     const report = savedNightReports.find(r => r.id === reportId);
     if (!report) return;
 
@@ -10441,7 +10481,7 @@ function restoreArchivedNightPrompt(reportId) {
         return;
     }
 
-    const details = report.details || {};
+    const details = (await ensureSavedNightReportDetails(report)) || {};
     const openSavedCount = Array.isArray(details.openTables) ? details.openTables.length : 0;
     const openMsg = openSavedCount > 0 ? ` También se volverán a ocupar ${openSavedCount} mesa(s) que habían quedado abiertas sin cobrar.` : '';
 

@@ -177,8 +177,8 @@ app.get('/api/state', async (req, res) => {
       };
     }
 
-    // Comandas de Cocina
-    const kitchenRes = await pool.query("SELECT id, table_name, waiter_name, time, status, printed, items, total, note FROM pos_kitchen_orders ORDER BY created_at DESC LIMIT 100");
+    // Comandas de Cocina (solo activas no cobradas para optimizar tráfico Vercel/Neon)
+    const kitchenRes = await pool.query("SELECT id, table_name, waiter_name, time, status, printed, items, total, note FROM pos_kitchen_orders WHERE status != 'paid' ORDER BY created_at DESC LIMIT 100");
     const kitchenOrders = kitchenRes.rows.map(r => ({
       id: r.id,
       table: r.table_name,
@@ -207,9 +207,8 @@ app.get('/api/state', async (req, res) => {
       waiterTips: r.waiter_tips || null
     }));
 
-    // Cierres de noche archivados
-    // SELECT * para no romper si la columna 'details' todavía no existe en la base de producción
-    const reportRes = await pool.query("SELECT * FROM pos_night_reports ORDER BY created_at DESC");
+    // Cierres de noche archivados (resumen liviano sin details JSONB; el detalle se carga bajo demanda en /api/night-report/:id/details)
+    const reportRes = await pool.query("SELECT id, date_str, total_sales, cash_sales, transfer_sales, tips_pool, orders_count, note, created_at FROM pos_night_reports ORDER BY created_at DESC LIMIT 60");
     const savedNightReports = reportRes.rows.map(r => ({
       id: r.id,
       dateStr: r.date_str,
@@ -220,7 +219,7 @@ app.get('/api/state', async (req, res) => {
       tipsPool: Number(r.tips_pool),
       ordersCount: Number(r.orders_count),
       note: r.note || '',
-      details: r.details || null
+      details: null
     }));
 
     res.json({
@@ -1666,6 +1665,21 @@ app.post('/api/night-report/close', async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   } finally {
     client.release();
+  }
+});
+
+// 14.a Obtener detalle completo de un cierre archivado bajo demanda (optimiza tráfico Vercel/Neon)
+app.get('/api/night-report/:id/details', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const repRes = await pool.query("SELECT id, details FROM pos_night_reports WHERE id = $1 LIMIT 1", [id]);
+    if (repRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Reporte de cierre no encontrado.' });
+    }
+    res.json({ success: true, id: repRes.rows[0].id, details: repRes.rows[0].details || null });
+  } catch (err) {
+    console.error('Error al obtener detalle de cierre:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
