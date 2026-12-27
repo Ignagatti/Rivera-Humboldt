@@ -5478,9 +5478,9 @@ function openKitchenTicketPrint(cmdId) {
                         ${itemsToPrint.map(i => `
                             <div class="border-b border-dotted border-slate-400 pb-1.5 last:border-b-0 last:pb-0">
                                 <div class="flex items-start gap-2">
-                                    <span class="font-bold text-sm leading-snug shrink-0">${i.qty}x</span>
+                                    <span class="font-bold text-lg leading-tight shrink-0">${i.qty}x</span>
                                     <div class="flex-1 min-w-0">
-                                        <div class="font-normal text-sm leading-snug break-words">${escapeHtmlSafe(i.name)}</div>
+                                        <div class="font-bold text-lg leading-tight break-words">${escapeHtmlSafe(i.name)}</div>
                                         ${i.note ? `<div class="text-xs font-normal text-slate-800 mt-0.5">OBS: ${escapeHtmlSafe(i.note)}</div>` : ''}
                                     </div>
                                 </div>
@@ -6180,21 +6180,22 @@ function buildEscPosBytes(data) {
         pushLine(`Mozo: ${data.waiter}`);
         pushLine(sepDash);
 
-        // 4. PRODUCTOS POR PREPARAR (1x2 estilizado sin ensanchar la letra y sin BOLD_ON grueso)
+        // 4. PRODUCTOS POR PREPARAR (Mismo tamaño que el nombre de la mesa: 2x2 y en negrita)
         if (kitchenItems.length > 0) {
             pushBytes(ALIGN_LEFT);
             kitchenItems.forEach((i, idx) => {
                 const qtyTag = `${i.qty}x `;
                 const indent = ' '.repeat(qtyTag.length);
-                const availForName = Math.max(12, cols1x - qtyTag.length);
+                const availForName = Math.max(8, cols2x - qtyTag.length);
                 const wrappedName = wrapTextWords(i.name, availForName);
 
-                pushBytes(BOLD_OFF);
-                pushBytes(SIZE_1X2);
+                pushBytes(BOLD_ON);
+                pushBytes(SIZE_2X2);
                 pushLine(qtyTag + wrappedName[0]);
                 for (let k = 1; k < wrappedName.length; k++) {
                     pushLine(indent + wrappedName[k]);
                 }
+                pushBytes(BOLD_OFF);
 
                 if (i.note) {
                     pushBytes(SIZE_1X);
@@ -6204,9 +6205,10 @@ function buildEscPosBytes(data) {
 
                 pushBytes(SIZE_1X);
                 if (idx < kitchenItems.length - 1) {
-                    feedDots(6);
+                    feedDots(8);
                 }
             });
+            pushBytes(BOLD_OFF);
             pushBytes(SIZE_1X);
             pushLine(sepDash);
         }
@@ -6739,9 +6741,9 @@ function buildThermalPrintHtml(data) {
     gap: 2mm;
   }
   .qty-box {
-    font-size: ${is80mm ? '12pt' : '10pt'};
+    font-size: ${is80mm ? '14pt' : '11.5pt'};
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.15;
     flex-shrink: 0;
   }
   .item-main {
@@ -6749,9 +6751,9 @@ function buildThermalPrintHtml(data) {
     min-width: 0;
   }
   .item-name {
-    font-size: ${is80mm ? '12pt' : '10pt'};
-    font-weight: 400;
-    line-height: 1.2;
+    font-size: ${is80mm ? '14pt' : '11.5pt'};
+    font-weight: 700;
+    line-height: 1.15;
     word-wrap: break-word;
   }
   .item-note {
