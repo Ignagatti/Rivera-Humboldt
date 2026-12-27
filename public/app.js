@@ -6121,7 +6121,10 @@ function buildEscPosBytes(data) {
     const ALIGN_CENTER = [0x1B, 0x61, 0x01];
     const BOLD_ON = [0x1B, 0x45, 0x01];
     const BOLD_OFF = [0x1B, 0x45, 0x00];
+    const DOUBLE_STRIKE_ON = [0x1B, 0x47, 0x01];                    // Doble pasada para negrita bien oscura en térmica
     const DOUBLE_STRIKE_OFF = [0x1B, 0x47, 0x00];                   // Desactivar doble pasada para trazo fino y limpio
+    const ESC_MODE_NORMAL = [0x1B, 0x21, 0x00];                     // ESC ! normal
+    const ESC_MODE_2X2_BOLD = [0x1B, 0x21, 0x38];                   // ESC ! negrita + doble alto + doble ancho (máx. compatibilidad)
     const SIZE_1X = [0x1D, 0x21, 0x00];                             // 1x ancho, 1x alto (48 cols, fino y nítido)
     const SIZE_1X2 = [0x1D, 0x21, 0x01];                            // 1x ancho, 2x alto (48 cols, alto pero estilizado)
     const SIZE_2X2 = [0x1D, 0x21, 0x11];                            // 2x ancho, 2x alto (24 cols, solo títulos)
@@ -6180,7 +6183,7 @@ function buildEscPosBytes(data) {
         pushLine(`Mozo: ${data.waiter}`);
         pushLine(sepDash);
 
-        // 4. PRODUCTOS POR PREPARAR (Mismo tamaño que el nombre de la mesa: 2x2 y en negrita)
+        // 4. PRODUCTOS POR PREPARAR (Mismo tamaño que el nombre de la mesa: 2x2 y negrita bien oscura)
         if (kitchenItems.length > 0) {
             pushBytes(ALIGN_LEFT);
             kitchenItems.forEach((i, idx) => {
@@ -6189,13 +6192,18 @@ function buildEscPosBytes(data) {
                 const availForName = Math.max(8, cols2x - qtyTag.length);
                 const wrappedName = wrapTextWords(i.name, availForName);
 
-                pushBytes(BOLD_ON);
+                // Combinar ESC ! + GS ! + ESC E + ESC G para garantizar 2x2 y negrita real en cualquier 3nStar/POS-80C
+                pushBytes(ESC_MODE_2X2_BOLD);
                 pushBytes(SIZE_2X2);
+                pushBytes(BOLD_ON);
+                pushBytes(DOUBLE_STRIKE_ON);
                 pushLine(qtyTag + wrappedName[0]);
                 for (let k = 1; k < wrappedName.length; k++) {
                     pushLine(indent + wrappedName[k]);
                 }
+                pushBytes(DOUBLE_STRIKE_OFF);
                 pushBytes(BOLD_OFF);
+                pushBytes(ESC_MODE_NORMAL);
 
                 if (i.note) {
                     pushBytes(SIZE_1X);
@@ -6208,7 +6216,9 @@ function buildEscPosBytes(data) {
                     feedDots(8);
                 }
             });
+            pushBytes(DOUBLE_STRIKE_OFF);
             pushBytes(BOLD_OFF);
+            pushBytes(ESC_MODE_NORMAL);
             pushBytes(SIZE_1X);
             pushLine(sepDash);
         }
@@ -6741,20 +6751,24 @@ function buildThermalPrintHtml(data) {
     gap: 2mm;
   }
   .qty-box {
-    font-size: ${is80mm ? '14pt' : '11.5pt'};
-    font-weight: 700;
+    font-family: Arial, 'Segoe UI', sans-serif;
+    font-size: ${is80mm ? '16pt' : '13pt'};
+    font-weight: 900;
     line-height: 1.15;
     flex-shrink: 0;
+    -webkit-text-stroke: 0.35px #000000;
   }
   .item-main {
     flex: 1;
     min-width: 0;
   }
   .item-name {
-    font-size: ${is80mm ? '14pt' : '11.5pt'};
-    font-weight: 700;
+    font-family: Arial, 'Segoe UI', sans-serif;
+    font-size: ${is80mm ? '16pt' : '13pt'};
+    font-weight: 900;
     line-height: 1.15;
     word-wrap: break-word;
+    -webkit-text-stroke: 0.35px #000000;
   }
   .item-note {
     font-size: ${is80mm ? '10pt' : '8.5pt'};
