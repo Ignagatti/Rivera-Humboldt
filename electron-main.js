@@ -105,6 +105,14 @@ function startControlServer() {
         return res.end(html);
       }
 
+      if (req.url === '/cas-logo.png') {
+        const logoPath = path.join(APP_ROOT, 'public', 'cas-logo.png');
+        if (fs.existsSync(logoPath)) {
+          res.writeHead(200, { 'Content-Type': 'image/png' });
+          return fs.createReadStream(logoPath).pipe(res);
+        }
+      }
+
       if (req.url.startsWith('/vendor/')) {
         const filePath = path.join(APP_ROOT, 'public', req.url.replace(/^\/+/, ''));
         if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
@@ -175,6 +183,7 @@ app.whenReady().then(async () => {
     resizable: true,
     autoHideMenuBar: true,
     title: 'Sarmiento POS',
+    icon: path.join(APP_ROOT, 'build', 'icon.ico'),
     backgroundColor: '#0f172a',
     webPreferences: {
       nodeIntegration: false,

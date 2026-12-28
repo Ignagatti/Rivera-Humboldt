@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "desktop": "electron .",
-    "build:win": "electron-builder --win portable dir",
+    "build:win": "electron-builder --win nsis",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "build": {
@@ -22,16 +22,34 @@
       "server.js",
       "db.js",
       "win-raw-printer.js",
+      "build/icon.ico",
       "public/**/*",
       "seed-data.json",
       "package.json",
       "node_modules/**/*"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
-        "portable",
-        "dir"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sarmiento POS",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "runAfterFinish": true
     }
   },
   "repository": {
