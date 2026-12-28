@@ -3,26 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sarmiento POS — Servidor Red Local</title>
+  <title>Sarmiento POS</title>
   <script src="/vendor/tailwindcss.js"></script>
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    #qr-box svg { width: 170px; height: 170px; display: block; margin: 0 auto; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; user-select: none; }
+    #qr-box svg { width: 190px; height: 190px; display: block; margin: 0 auto; }
   </style>
 </head>
 <body class="bg-slate-900 text-slate-900 min-h-screen flex items-center justify-center p-4">
-  <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-5">
+  <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-5">
 
     <!-- Header -->
     <div class="flex items-center justify-between border-b border-slate-100 pb-4">
       <div class="flex items-center gap-3">
         <div class="w-12 h-12 rounded-2xl bg-[#2563eb] text-white flex items-center justify-center text-xl shadow-md shadow-blue-500/25">
-          <i class="fa-solid fa-wifi"></i>
+          <i class="fa-solid fa-shield-halved"></i>
         </div>
         <div>
-          <h1 class="text-lg font-black text-slate-900 leading-tight">Sarmiento POS Local</h1>
-          <p class="text-xs text-slate-500">Servidor Wi-Fi Propio (100% Sin Internet)</p>
+          <h1 class="text-lg font-black text-slate-900 leading-tight">Sarmiento POS</h1>
+          <p class="text-xs text-slate-500">Red Local Sin Internet</p>
         </div>
       </div>
       <span id="status-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 flex items-center gap-1.5">
@@ -32,99 +32,67 @@
     </div>
 
     <!-- Botón Principal Encender / Apagar -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <button id="btn-start" onclick="startServer()"
-        class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black py-3.5 px-4 rounded-2xl text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer">
-        <i class="fa-solid fa-power-off"></i>
-        <span>ENCENDER SERVIDOR</span>
-      </button>
-      <button id="btn-stop" onclick="stopServer()" disabled
-        class="bg-rose-600 hover:bg-rose-700 disabled:bg-slate-100 disabled:text-slate-400 active:scale-95 text-white font-black py-3.5 px-4 rounded-2xl text-sm shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed">
-        <i class="fa-solid fa-stop"></i>
-        <span>APAGAR SERVIDOR</span>
-      </button>
-    </div>
+    <button id="btn-toggle" onclick="toggleServer()"
+      class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-black py-4 px-5 rounded-2xl text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all cursor-pointer">
+      <i id="btn-toggle-icon" class="fa-solid fa-power-off text-lg"></i>
+      <span id="btn-toggle-label">ENCENDER SERVIDOR</span>
+    </button>
 
-    <!-- Dirección Wi-Fi + QR para los Mozos -->
-    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+    <!-- Código QR para Mozos -->
+    <div id="qr-card" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 text-center transition-opacity">
       <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Conexión para Mozos (Wi-Fi TP-Link)</span>
+        <span class="text-[11px] font-bold text-slate-600 uppercase tracking-wider">Escaneá con el celular</span>
         <span id="ws-clients-badge" class="text-[11px] font-bold bg-blue-50 text-[#2563eb] border border-blue-200 px-2.5 py-0.5 rounded-full">
           0 conectados
         </span>
       </div>
 
-      <div class="flex flex-col sm:flex-row items-center gap-4">
-        <div id="qr-box" class="bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs shrink-0">
-          <!-- QR SVG -->
-        </div>
-        <div class="flex-1 space-y-2 text-center sm:text-left min-w-0 w-full">
-          <p class="text-[11px] text-slate-500">1. Conectá los celulares al Wi-Fi del router TP-Link.<br>2. Escaneá el QR o escribí esta dirección:</p>
-          <div class="flex items-center gap-1.5 bg-white border border-slate-300 rounded-xl px-3 py-2">
-            <code id="lan-url" class="text-sm font-black text-[#2563eb] truncate flex-1 select-all">http://192.168.0.100:3000</code>
-            <button onclick="copyLanUrl()" class="text-xs font-bold text-slate-600 hover:text-[#2563eb] px-2 py-1 rounded-lg hover:bg-blue-50 cursor-pointer" title="Copiar dirección">
-              <i class="fa-regular fa-copy"></i>
-            </button>
-          </div>
-          <p id="extra-ips" class="text-[10px] text-slate-400 hidden"></p>
-        </div>
+      <div id="qr-box" class="bg-white p-3 rounded-2xl border border-slate-200 inline-block shadow-xs">
+        <!-- QR SVG -->
+      </div>
+
+      <div class="flex items-center justify-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2">
+        <code id="lan-url" class="text-sm font-black text-[#2563eb] select-all truncate">http://192.168.0.100:3000</code>
+        <button onclick="copyLanUrl()" class="text-xs font-bold text-slate-500 hover:text-[#2563eb] px-2 py-1 rounded-lg hover:bg-blue-50 cursor-pointer shrink-0" title="Copiar dirección">
+          <i class="fa-regular fa-copy"></i>
+        </button>
       </div>
     </div>
 
-    <!-- Acciones rápidas -->
-    <div class="grid grid-cols-2 gap-2.5">
-      <button id="btn-open-pos" onclick="openPos()" disabled
-        class="bg-[#2563eb] hover:bg-blue-700 disabled:bg-slate-100 disabled:text-slate-400 text-white font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed">
-        <i class="fa-solid fa-desktop"></i>
-        <span>Abrir Cocina / Caja</span>
-      </button>
-      <button onclick="doBackup()"
-        class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer">
-        <i class="fa-solid fa-floppy-disk"></i>
-        <span>Hacer Backup Ahora</span>
-      </button>
-    </div>
+    <!-- Abrir Pantalla de Cocina / Caja -->
+    <button id="btn-open-pos" onclick="openPos()" disabled
+      class="w-full bg-[#2563eb] hover:bg-blue-700 disabled:bg-slate-100 disabled:text-slate-400 text-white font-bold py-3 px-4 rounded-2xl text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed shadow-sm">
+      <i class="fa-solid fa-desktop"></i>
+      <span>Abrir Cocina / Caja</span>
+    </button>
 
-    <!-- Mensaje / Toast -->
-    <div id="feedback-box" class="hidden text-xs font-semibold px-3 py-2 rounded-xl border"></div>
-
-    <!-- Logs del servidor -->
-    <details class="bg-slate-950 text-emerald-400 rounded-2xl p-3 text-[11px] font-mono">
-      <summary class="cursor-pointer font-sans text-xs font-bold text-slate-300 select-none">Ver registro del servidor (logs)</summary>
-      <pre id="logs-box" class="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap leading-relaxed text-[10px] text-slate-300">Esperando inicio...</pre>
-    </details>
+    <div id="feedback-box" class="hidden text-xs font-semibold text-center px-3 py-2 rounded-xl border"></div>
   </div>
 
   <script>
+    let currentState = 'stopped';
     let currentLanUrl = '';
     let currentLocalUrl = 'http://localhost:3000';
 
     function showFeedback(msg, ok = true) {
       const box = document.getElementById('feedback-box');
       box.className = ok
-        ? 'text-xs font-semibold px-3 py-2 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200'
-        : 'text-xs font-semibold px-3 py-2 rounded-xl border bg-rose-50 text-rose-800 border-rose-200';
+        ? 'text-xs font-semibold text-center px-3 py-2 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200'
+        : 'text-xs font-semibold text-center px-3 py-2 rounded-xl border bg-rose-50 text-rose-800 border-rose-200';
       box.innerText = msg;
-      setTimeout(() => box.classList.add('hidden'), 4500);
+      setTimeout(() => box.classList.add('hidden'), 3500);
     }
 
     async function refreshStatus() {
       try {
         const res = await fetch('/api/launcher/status');
         const d = await res.json();
+        currentState = d.state;
         currentLanUrl = d.lanUrl;
         currentLocalUrl = d.localUrl;
 
         document.getElementById('lan-url').innerText = d.lanUrl;
         if (d.qrSvg) document.getElementById('qr-box').innerHTML = d.qrSvg;
-
-        const extraEl = document.getElementById('extra-ips');
-        if (Array.isArray(d.allIps) && d.allIps.length > 1) {
-          extraEl.classList.remove('hidden');
-          extraEl.innerText = 'Otras IPs detectadas: ' + d.allIps.slice(1).map(i => `${i.address} (${i.name})`).join(' · ');
-        } else {
-          extraEl.classList.add('hidden');
-        }
 
         const isRunning = d.state === 'running';
         const isStarting = d.state === 'starting';
@@ -132,61 +100,76 @@
         const badge = document.getElementById('status-badge');
         const dot = document.getElementById('status-dot');
         const text = document.getElementById('status-text');
+        const btn = document.getElementById('btn-toggle');
+        const btnIcon = document.getElementById('btn-toggle-icon');
+        const btnLabel = document.getElementById('btn-toggle-label');
+        const qrCard = document.getElementById('qr-card');
 
         if (isRunning) {
           badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5';
           dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-          text.innerText = 'En Vivo';
+          text.innerText = 'Encendido';
+
+          btn.disabled = false;
+          btn.className = 'w-full bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-black py-4 px-5 rounded-2xl text-base shadow-lg shadow-rose-600/25 flex items-center justify-center gap-2.5 transition-all cursor-pointer';
+          btnIcon.className = 'fa-solid fa-power-off text-lg';
+          btnLabel.innerText = 'APAGAR SERVIDOR';
+          qrCard.classList.remove('opacity-50');
         } else if (isStarting) {
           badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5';
           dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
-          text.innerText = 'Iniciando...';
+          text.innerText = 'Encendiendo...';
+
+          btn.disabled = true;
+          btn.className = 'w-full bg-amber-500 text-white font-black py-4 px-5 rounded-2xl text-base flex items-center justify-center gap-2.5 cursor-wait';
+          btnIcon.className = 'fa-solid fa-spinner fa-spin text-lg';
+          btnLabel.innerText = 'ENCENDIENDO...';
+          qrCard.classList.add('opacity-50');
         } else {
           badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 flex items-center gap-1.5';
           dot.className = 'w-2 h-2 rounded-full bg-slate-400';
           text.innerText = 'Apagado';
+
+          btn.disabled = false;
+          btn.className = 'w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-black py-4 px-5 rounded-2xl text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all cursor-pointer';
+          btnIcon.className = 'fa-solid fa-power-off text-lg';
+          btnLabel.innerText = 'ENCENDER SERVIDOR';
+          qrCard.classList.add('opacity-50');
         }
 
-        document.getElementById('btn-start').disabled = isRunning || isStarting;
-        document.getElementById('btn-stop').disabled = !isRunning && !isStarting;
         document.getElementById('btn-open-pos').disabled = !isRunning;
         document.getElementById('ws-clients-badge').innerText = `${d.wsClients || 0} conectado${d.wsClients === 1 ? '' : 's'}`;
-        document.getElementById('logs-box').innerText = (d.logs && d.logs.length > 0) ? d.logs.join('\n') : 'Sin actividad todavía.';
       } catch (_) {}
     }
 
-    async function startServer() {
-      await fetch('/api/launcher/start', { method: 'POST' });
-      showFeedback('Encendiendo servidor local...', true);
-      setTimeout(refreshStatus, 600);
+    async function toggleServer() {
+      if (currentState === 'running' || currentState === 'starting') {
+        await fetch('/api/launcher/stop', { method: 'POST' });
+        showFeedback('Servidor apagado.', true);
+      } else {
+        await fetch('/api/launcher/start', { method: 'POST' });
+        showFeedback('Encendiendo servidor...', true);
+      }
+      setTimeout(refreshStatus, 500);
     }
 
-    async function stopServer() {
-      await fetch('/api/launcher/stop', { method: 'POST' });
-      showFeedback('Servidor apagado correctamente.', true);
-      setTimeout(refreshStatus, 400);
-    }
-
-    function openPos() {
-      window.open(currentLocalUrl, '_blank');
+    async function openPos() {
+      try {
+        await fetch('/api/launcher/open-pos', { method: 'POST' });
+      } catch (_) {
+        window.open(currentLocalUrl, '_blank');
+      }
     }
 
     function copyLanUrl() {
       if (navigator.clipboard && currentLanUrl) {
         navigator.clipboard.writeText(currentLanUrl);
-        showFeedback(`Dirección copiada: ${currentLanUrl}`, true);
+        showFeedback('Dirección copiada', true);
       }
     }
 
-    async function doBackup() {
-      const res = await fetch('/api/launcher/backup', { method: 'POST' });
-      const d = await res.json();
-      if (d.ok) showFeedback(`Backup guardado en ${d.path}`, true);
-      else showFeedback(d.error || 'No se pudo hacer backup', false);
-    }
-
     refreshStatus();
-    setInterval(refreshStatus, 2500);
+    setInterval(refreshStatus, 2000);
   </script>
 </body>
 </html>

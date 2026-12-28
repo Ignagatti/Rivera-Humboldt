@@ -23,4 +23,6 @@ Thumbs.db
 # Local embedded database & backups
 data/
 backups/
+dist/
+
 

@@ -2,11 +2,36 @@
   "name": "rivera-humboldt",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "electron-main.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "desktop": "electron .",
+    "build:win": "electron-builder --win portable dir",
     "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "build": {
+    "appId": "com.sarmiento.pos",
+    "productName": "Sarmiento POS",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron-main.js",
+      "server.js",
+      "db.js",
+      "win-raw-printer.js",
+      "public/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "dir"
+      ]
+    }
   },
   "repository": {
     "type": "git",
@@ -28,5 +53,9 @@
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }

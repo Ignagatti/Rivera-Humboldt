@@ -193,6 +193,14 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify(result));
   }
 
+  if (req.url === '/api/launcher/open-pos' && req.method === 'POST') {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', `http://localhost:${POS_PORT}`], { detached: true, stdio: 'ignore' }).unref();
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
   if (req.url === '/api/launcher/backup' && req.method === 'POST') {
     try {
       const result = createLocalBackup();
