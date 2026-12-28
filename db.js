@@ -357,6 +357,51 @@ async function initDatabase() {
     }
 
     await client.query('COMMIT');
+
+    // En modo red local: si existe seed-data.json y todavía no fue importado, cargar los datos migrados una única vez
+    if (useLocalDb) {
+      const seedFile = path.join(__dirname, 'seed-data.json');
+      if (fs.existsSync(seedFile)) {
+        const importedCheck = await client.query("SELECT value FROM pos_config WHERE key = 'local_seed_imported'");
+        if (importedCheck.rows.length === 0) {
+          try {
+            const snap = JSON.parse(fs.readFileSync(seedFile, 'utf8'));
+            await client.query('BEGIN');
+            for (const r of (snap.pos_config || [])) {
+              await client.query('INSERT INTO pos_config (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [r.key, JSON.stringify(r.value)]);
+            }
+            for (const r of (snap.pos_staff || [])) {
+              await client.query('INSERT INTO pos_staff (id, name, role, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role', [r.id, r.name, r.role, r.created_at || new Date().toISOString()]);
+            }
+            for (const r of (snap.pos_categories || [])) {
+              await client.query('INSERT INTO pos_categories (id, name, icon, sort_order, available_days, is_active) VALUES ($1, $2, $3, $4, $5::jsonb, $6) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, icon = EXCLUDED.icon, sort_order = EXCLUDED.sort_order, available_days = EXCLUDED.available_days, is_active = EXCLUDED.is_active', [r.id, r.name, r.icon || 'fa-utensils', r.sort_order || 0, JSON.stringify(r.available_days || [0,1,2,3,4,5,6]), r.is_active !== false]);
+            }
+            for (const r of (snap.pos_menu_items || [])) {
+              await client.query('INSERT INTO pos_menu_items (id, category_id, name, price, half_price, description, available_days, is_available, subcategory, per_person) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10) ON CONFLICT (id) DO UPDATE SET category_id = EXCLUDED.category_id, name = EXCLUDED.name, price = EXCLUDED.price, half_price = EXCLUDED.half_price, description = EXCLUDED.description, available_days = EXCLUDED.available_days, is_available = EXCLUDED.is_available, subcategory = EXCLUDED.subcategory, per_person = EXCLUDED.per_person', [r.id, r.category_id, r.name, r.price, r.half_price ?? null, r.description || '', r.available_days ? JSON.stringify(r.available_days) : null, r.is_available !== false, r.subcategory || '', Boolean(r.per_person)]);
+            }
+            for (const r of (snap.pos_table_orders || [])) {
+              await client.query('INSERT INTO pos_table_orders (table_name, items, note) VALUES ($1, $2::jsonb, $3) ON CONFLICT (table_name) DO UPDATE SET items = EXCLUDED.items, note = EXCLUDED.note', [r.table_name, JSON.stringify(r.items || []), r.note || '']);
+            }
+            for (const r of (snap.pos_night_reports || [])) {
+              await client.query('INSERT INTO pos_night_reports (id, date_str, total_sales, cash_sales, transfer_sales, tips_pool, orders_count, note, created_at, details) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb) ON CONFLICT (id) DO NOTHING', [r.id, r.date_str, r.total_sales, r.cash_sales, r.transfer_sales, r.tips_pool, r.orders_count, r.note || '', r.created_at || new Date().toISOString(), r.details ? JSON.stringify(r.details) : null]);
+            }
+            for (const r of (snap.pos_payment_history || [])) {
+              await client.query('INSERT INTO pos_payment_history (id, table_name, waiter, time, method, total, paid_with, tip, items_summary, items, waiter_tips, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12) ON CONFLICT (id) DO NOTHING', [r.id, r.table_name, r.waiter, r.time, r.method, r.total, r.paid_with, r.tip, r.items_summary || '', JSON.stringify(r.items || []), r.waiter_tips ? JSON.stringify(r.waiter_tips) : null, r.created_at || new Date().toISOString()]);
+            }
+            for (const r of (snap.pos_kitchen_orders || [])) {
+              await client.query('INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10) ON CONFLICT (id) DO NOTHING', [r.id, r.table_name, r.waiter_name, r.time, r.status, Boolean(r.printed), JSON.stringify(r.items || []), r.total, r.note || '', r.created_at || new Date().toISOString()]);
+            }
+            await client.query("INSERT INTO pos_config (key, value) VALUES ('local_seed_imported', 'true'::jsonb) ON CONFLICT (key) DO UPDATE SET value = 'true'::jsonb");
+            await client.query('COMMIT');
+            console.log('Datos iniciales (seed-data.json) importados automáticamente a la base local.');
+          } catch (seedErr) {
+            await client.query('ROLLBACK');
+            console.warn('Advertencia importando seed-data.json:', seedErr.message);
+          }
+        }
+      }
+    }
+
     console.log(useLocalDb ? 'Base de datos PostgreSQL local (offline) lista y sincronizada.' : 'Base de datos Neon PostgreSQL conectada y sincronizada.');
   } catch (err) {
     await client.query('ROLLBACK');

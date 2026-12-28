@@ -23,7 +23,7 @@
       "db.js",
       "win-raw-printer.js",
       "public/**/*",
-      "seed-pgdata/**/*",
+      "seed-data.json",
       "package.json",
       "node_modules/**/*"
     ],
