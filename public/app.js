@@ -4921,14 +4921,18 @@ function renderKitchenOrders() {
                     `}
 
                     <div class="pt-1 flex items-center justify-between border-t border-slate-50 gap-2">
-                        <div class="flex items-center space-x-2">
+                        <div class="flex items-center flex-wrap gap-1.5">
                             <button onclick="openKitchenTicketPrint('${cmd.id}')" class="${printBtnClass}" title="Imprimir comanda para cocina (solo platos nuevos sin imprimir)">
                                 <i class="fa-solid fa-print"></i>
                                 <span>${printBtnLabel}</span>
                             </button>
                             <button onclick="openTableBillTicketPrint('${cmd.table}', '${(cmd.waiterName || '').replace(/'/g, "\\'")}')" class="text-[#2563eb] hover:text-blue-800 text-[11px] font-bold flex items-center space-x-1 cursor-pointer bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-lg border border-blue-200 transition-all" title="Imprimir ticket pre-cuenta para que el mozo cobre en la mesa">
                                 <i class="fa-solid fa-receipt"></i>
-                                <span>Ticket Mesa (Cobrar)</span>
+                                <span>Ticket</span>
+                            </button>
+                            <button onclick="openPaymentByTable('${(cmd.table || '').replace(/'/g, "\\'")}')" class="text-white text-[11px] font-bold flex items-center space-x-1 cursor-pointer bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 rounded-lg shadow-xs transition-all active:scale-95" title="Cobrar y cerrar esta mesa directo desde el panel Admin">
+                                <i class="fa-solid fa-cash-register"></i>
+                                <span>Cobrar</span>
                             </button>
                         </div>
                         <div class="text-right shrink-0">

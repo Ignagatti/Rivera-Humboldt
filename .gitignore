@@ -26,5 +26,7 @@ seed-pgdata/
 seed-data.json
 backups/
 dist/
+dist-setup/
+dist-installer/
 
 
