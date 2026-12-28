@@ -5,7 +5,7 @@ const cors = require('cors');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-const { pool, initDatabase, officialPizzas } = require('./db');
+const { pool, initDatabase, officialPizzas, useLocalDb } = require('./db');
 
 const app = express();
 const server = http.createServer(app);
@@ -49,6 +49,20 @@ wss.on('close', () => {
 });
 
 // ================= API ENDPOINTS =================
+
+// Estado liviano del servidor local (para el Panel de Control de escritorio)
+app.get('/api/local-status', (req, res) => {
+  let activeWs = 0;
+  wss.clients.forEach(c => {
+    if (c.readyState === WebSocket.OPEN) activeWs++;
+  });
+  res.json({
+    online: true,
+    mode: useLocalDb ? 'local' : 'cloud',
+    wsClients: activeWs,
+    uptimeSec: Math.floor(process.uptime())
+  });
+});
 
 // 1. Obtener estado completo actual sincronizado desde Neon DB
 app.get('/api/state', async (req, res) => {

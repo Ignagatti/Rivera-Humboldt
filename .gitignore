@@ -19,3 +19,8 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local embedded database & backups
+data/
+backups/
+

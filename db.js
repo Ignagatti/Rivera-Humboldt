@@ -1,21 +1,74 @@
 const { Pool } = require('pg');
+const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const connectionString = process.env.DATABASE_URL;
+const useLocalDb = process.env.LOCAL_DB === '1' || (!connectionString && !process.env.VERCEL);
+const localDbPath = process.env.LOCAL_DB_PATH || path.join(__dirname, 'data', 'pgdata');
 
-if (!connectionString) {
-  console.warn('ADVERTENCIA: DATABASE_URL no está definida en .env. El sistema funcionará en modo fallback.');
+function createPGlitePool(dataDir) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const { PGlite } = require('@electric-sql/pglite');
+  const pg = new PGlite(dataDir);
+
+  // Cola secuencial (mutex) para que transacciones BEGIN/COMMIT concurrentes nunca se mezclen
+  let lockChain = Promise.resolve();
+  const acquireLock = () => {
+    let release;
+    const next = new Promise(resolve => { release = resolve; });
+    const prev = lockChain;
+    lockChain = lockChain.then(() => next);
+    return prev.then(() => release);
+  };
+
+  return {
+    async query(sql, params) {
+      const release = await acquireLock();
+      try {
+        await pg.waitReady;
+        return await pg.query(sql, params);
+      } finally {
+        release();
+      }
+    },
+    async connect() {
+      const release = await acquireLock();
+      let released = false;
+      await pg.waitReady;
+      return {
+        query: (sql, params) => pg.query(sql, params),
+        release: () => {
+          if (!released) {
+            released = true;
+            release();
+          }
+        }
+      };
+    },
+    on() {},
+    async end() {
+      await pg.close();
+    }
+  };
 }
 
-const pool = new Pool({
-  connectionString: connectionString || undefined,
-  ssl: connectionString ? { rejectUnauthorized: false } : false
-});
-
-pool.on('error', (err) => {
-  console.error('Error imprevisto en el cliente de PostgreSQL:', err);
-});
+let pool;
+if (useLocalDb) {
+  console.log(`Modo RED LOCAL (Offline): usando PostgreSQL embebido en ${localDbPath}`);
+  pool = createPGlitePool(localDbPath);
+} else {
+  if (!connectionString) {
+    console.warn('ADVERTENCIA: DATABASE_URL no está definida en .env.');
+  }
+  pool = new Pool({
+    connectionString: connectionString || undefined,
+    ssl: connectionString ? { rejectUnauthorized: false } : false
+  });
+  pool.on('error', (err) => {
+    console.error('Error imprevisto en el cliente de PostgreSQL:', err);
+  });
+}
 
 // Catálogo oficial de pizzas del local
 const officialPizzas = [
@@ -35,7 +88,7 @@ const officialPizzas = [
 
 // Inicialización de tablas y estado limpio para el local
 async function initDatabase() {
-  if (!connectionString) return;
+  if (!useLocalDb && !connectionString) return;
 
   const client = await pool.connect();
   try {
@@ -108,6 +161,10 @@ async function initDatabase() {
     await client.query(`
       ALTER TABLE pos_menu_items
       ADD COLUMN IF NOT EXISTS per_person BOOLEAN DEFAULT FALSE;
+    `);
+    await client.query(`
+      ALTER TABLE pos_menu_items
+      ADD COLUMN IF NOT EXISTS half_price NUMERIC(10, 2);
     `);
 
     // 5. Pedidos activos en mesas del salón
@@ -300,10 +357,10 @@ async function initDatabase() {
     }
 
     await client.query('COMMIT');
-    console.log('Base de datos Neon PostgreSQL conectada y sincronizada.');
+    console.log(useLocalDb ? 'Base de datos PostgreSQL local (offline) lista y sincronizada.' : 'Base de datos Neon PostgreSQL conectada y sincronizada.');
   } catch (err) {
     await client.query('ROLLBACK');
-    console.error('Error al inicializar la base de datos Neon:', err);
+    console.error('Error al inicializar la base de datos:', err);
     throw err;
   } finally {
     client.release();
@@ -313,5 +370,7 @@ async function initDatabase() {
 module.exports = {
   pool,
   initDatabase,
-  officialPizzas
+  officialPizzas,
+  useLocalDb,
+  localDbPath
 };
