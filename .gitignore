@@ -22,6 +22,7 @@ Thumbs.db
 
 # Local embedded database & backups
 data/
+seed-pgdata/
 backups/
 dist/
 

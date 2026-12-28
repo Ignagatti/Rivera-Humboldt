@@ -86,11 +86,35 @@ async function run() {
       await localPool.query(
         `INSERT INTO pos_night_reports (id, date_str, total_sales, cash_sales, transfer_sales, tips_pool, orders_count, note, created_at, details)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-         ON CONFLICT (id) DO NOTHING`,
+         ON CONFLICT (id) DO UPDATE SET date_str = EXCLUDED.date_str, total_sales = EXCLUDED.total_sales, cash_sales = EXCLUDED.cash_sales, transfer_sales = EXCLUDED.transfer_sales, tips_pool = EXCLUDED.tips_pool, orders_count = EXCLUDED.orders_count, note = EXCLUDED.note, details = EXCLUDED.details`,
         [r.id, r.date_str, r.total_sales, r.cash_sales, r.transfer_sales, r.tips_pool, r.orders_count, r.note || '', r.created_at, r.details ? JSON.stringify(r.details) : null]
       );
     }
     console.log(`   - pos_night_reports: ${reports.rows.length} cierres archivados`);
+
+    // 7. pos_payment_history (cobros del turno actual si hubiera)
+    const payments = await neon.query('SELECT * FROM pos_payment_history');
+    for (const r of payments.rows) {
+      await localPool.query(
+        `INSERT INTO pos_payment_history (id, table_name, waiter, time, method, total, paid_with, tip, items_summary, items, waiter_tips, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12)
+         ON CONFLICT (id) DO NOTHING`,
+        [r.id, r.table_name, r.waiter, r.time, r.method, r.total, r.paid_with, r.tip, r.items_summary || '', JSON.stringify(r.items || []), r.waiter_tips ? JSON.stringify(r.waiter_tips) : null, r.created_at]
+      );
+    }
+    console.log(`   - pos_payment_history: ${payments.rows.length} cobros`);
+
+    // 8. pos_kitchen_orders (comandas activas)
+    const orders = await neon.query("SELECT * FROM pos_kitchen_orders WHERE status != 'paid'");
+    for (const r of orders.rows) {
+      await localPool.query(
+        `INSERT INTO pos_kitchen_orders (id, table_name, waiter_name, time, status, printed, items, total, note, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
+         ON CONFLICT (id) DO NOTHING`,
+        [r.id, r.table_name, r.waiter_name, r.time, r.status, Boolean(r.printed), JSON.stringify(r.items || []), r.total, r.note || '', r.created_at]
+      );
+    }
+    console.log(`   - pos_kitchen_orders activas: ${orders.rows.length} comandas`);
 
     console.log('\n[OK] Migración desde Neon a base local completada con éxito!');
   } finally {

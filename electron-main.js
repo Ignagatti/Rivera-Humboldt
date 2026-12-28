@@ -57,7 +57,13 @@ function startPosServer() {
   if (posProcess && serverState !== 'stopped') return { ok: true };
   serverState = 'starting';
   const dataDir = getDataDir();
-  fs.mkdirSync(dataDir, { recursive: true });
+  const seedDir = path.join(APP_ROOT, 'seed-pgdata');
+  if (!fs.existsSync(path.join(dataDir, 'PG_VERSION')) && fs.existsSync(path.join(seedDir, 'PG_VERSION'))) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.cpSync(seedDir, dataDir, { recursive: true });
+  } else {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
 
   posProcess = spawn(process.execPath, [path.join(APP_ROOT, 'server.js')], {
     cwd: APP_ROOT,
